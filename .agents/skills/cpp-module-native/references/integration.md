@@ -8,8 +8,10 @@ declaration (`module M:P;`) have different meanings. The extension or first occu
 ## Buck2 and rules_cppm
 
 Check the workspace's [rules_cppm](https://github.com/zhscn/rules_cppm) version and
-toolchain. Run `tine new demo` for a standalone Clang project or add `--gcc` for
-GCC 16. Tine supplies the template. Buck2 builds the generated workspace.
+toolchain. In a Buckmod project the root declares `rules_cppm` in `MODULE.bzl`,
+registers `rules_cpp_toolchain` and can list `cpp_devtools` in `dev_deps`.
+Build a locked checkout directly. After changing dependencies, regenerate
+the lock and verify it with `./buck2 bxl buckmod//mod.bxl:check`.
 
 - Use one `cxx_module` per named module, including its primary interface, partitions, and
   implementations. Set `module` when the target and module names differ. List sources in
@@ -22,22 +24,19 @@ GCC 16. Tine supplies the template. Buck2 builds the generated workspace.
   CMI for every partition. Inspect `reason`, `imports`, and `indirect` in `[plan]` and
   compare the actual commands in `[compilation-database]`. Keep separate entries for
   different configurations of the same source.
-- For editor navigation, use `tine compdb //app:app -m release` with Clang and
-  clangd. Add `--source-only` for clice to build its own PCMs. Check references
-  in unopened consumers before a project-wide rename. clangd's background
-  index needs compatible Clang BMIs to follow imports reliably.
-- In trusted workspaces, use tine for source checks and reverse dependency analysis.
-  Substitute the project's labels below.
+
+In a workspace with `cpp_devtools`, use explicit root labels in BXL.
 
 ```sh
-tine modules check //wire:wire
-tine modules check //wire/... -m release
-tine impact //app:app
+./buck2 build '//wire:wire[plan]' --show-output
+./buck2 bxl cpp_devtools//ide.bxl:compdb -m release -- --target root//app:app
+./buck2 bxl cpp_devtools//ide.bxl:impact -- --target root//app:app
 ```
 
-The built-in Tine checker reads the selected configuration's sources and dependencies. An
-explicit target must provide `ModuleCompilationInfo`. For package or subtree patterns, tine
-selects targets that provide module information.
+Read the JSON `path` returned by each BXL command. Use the complete
+compilation database with a compatible clangd. Add `--source-only true`
+to the `compdb` arguments for editors such as clice that build their own
+PCMs. Check references in unopened consumers before a project-wide rename.
 
 ## CMake and cmk
 
@@ -76,7 +75,9 @@ input.
 Use the same configuration for Clang semantic checks and compilation.
 With CMake, `cmk check --syntax -c Debug src/` selects translation units from the
 compilation database. With Buck2 and rules_cppm v0.7.0 or newer, use
-`tine check --syntax //app:app --deps` to check the application and its dependencies.
+`./buck2 build '//app:app[check]'` for the application. To include dependencies,
+run `./buck2 bxl cpp_devtools//syntax.bxl:check -- --target root//app:app --deps true`
+and inspect the returned list of failed targets.
 Both prepare imported BMIs. Build the application to verify linking.
 
 - To preserve header consumers, include the original header in the global module fragment

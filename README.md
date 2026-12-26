@@ -90,9 +90,11 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 
 ### Buck2 projects
 
-Use `tine new demo` to create a Buck2 workspace. Tine supplies the project
-toolchains and developer commands, including `tine compdb`, `tine fmt` and
-`tine check`. Both build systems can use clangup compiler installations.
+For a Buckmod workspace, start with `examples/cpp` in `buckmod-registry`.
+The root registers `rules_cpp_toolchain` and can select a clangup compiler
+installation or a pinned SDK. Use [rules_cppm](https://github.com/zhscn/rules_cppm)
+for named modules and `cpp_devtools` for compilation databases and Clang
+checks. Build a locked checkout directly with its `./buck2` launcher.
 
 ### Reference, releases & internals
 

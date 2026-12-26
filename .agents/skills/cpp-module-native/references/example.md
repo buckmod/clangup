@@ -129,67 +129,16 @@ the partitions unless `detail/` forms a separate Buck package. Check package bou
 and adjust the sources if needed. Run `./buck2 run //app:app` to verify the consumer, then
 inspect imports and BMI decisions with `./buck2 build '//wire:wire[plan]' --show-output`.
 
-To test `subtract_header` directly with the Tine starter, replace the
-declaration and imports at the top of `wire/size.cc` with these lines.
-
-```cpp
-module;
-#ifdef ENABLE_TEST
-#include <mtest/mtest.h>
-#endif
-
-module wire:size.impl;
-import :size;
-import :detail.layout;
-#ifdef ENABLE_TEST
-import mtest;
-#endif
-```
-
-Append the case after the helper definition.
-
-```cpp
-#ifdef ENABLE_TEST
-MTEST_CASE("short input") {
-    MTEST_CHECK_EQ(subtract_header(3), 0u);
-    MTEST_CHECK_EQ(subtract_header(4), 0u);
-    MTEST_CHECK_EQ(subtract_header(7), 3u);
-}
-#endif
-```
-
-In a Tine project, replace the `wire/BUCK` declaration with the
-starter's `buck/testing/defs.bzl` helper.
-The template includes the C++20 mtest module and its macro header.
+The importer returns a failure status on an incorrect result. To run it as
+a test, add this declaration to `app/BUCK` and run `./buck2 test //app:integration`.
 
 ```python
-load("//buck/testing:defs.bzl", "mtest_module")
-
-mtest_module(
-    name = "wire",
-    srcs = glob(["**/*.cppm", "**/*.cc"]),
-    tests = ["//app:integration"],
-    visibility = ["//app:app"],
-)
+sh_test(name = "integration", test = ":app")
 ```
 
-In Debug, the helper sets `ENABLE_TEST` and a private `MTEST_SECTION`
-derived from the module name. The application and the unit runner share
-module objects. Only the runner forces extraction of every member of
-the module archive. Verify `./buck2 run //wire:unit -- --list` reports
-`short input`. An empty selection fails. Use
-`./buck2 run //wire:unit -- --exact 'short input' --isolate --timeout 5s`
-to run matching cases in separate processes. To rerun one of several
-identically named cases, copy the source ID from `--list-ids` into `--id`.
-The timeout applies to each case.
-
-For integration testing, keep `app/main.cc` as a consumer of the module.
-Add this target to `app/BUCK`. Verify both programs with
-`./buck2 test //wire:wire`, then check the public API again with `-m release`.
-
-```python
-sh_test(name = "integration", test = ":app", visibility = ["//wire:wire"])
-```
+For private cases, see the guarded mtest example below. Buckmod's
+`tests/fixtures/inline/library.bzl` shows how to register a Debug unit
+runner and restrict development dependencies to the library's own workspace.
 
 ### CMake and Ninja
 
@@ -224,9 +173,37 @@ above. Keep the separate `app` target and its link to `wire`.
 cmk_module_library(wire STATIC ROOT wire)
 ```
 
-The cmk CMake module starter (CMake 3.30+) bundles the same mtest sources
-as the Buck2 starter. Reuse the guarded `short input` case above. After
-declaring the static library, register it with the CMake helper.
+The cmk CMake module starter (CMake 3.30+) bundles mtest under `vendor/`.
+To test `subtract_header` directly with mtest, replace the
+declaration and imports at the top of `wire/size.cc` with these lines.
+
+```cpp
+module;
+#ifdef ENABLE_TEST
+#include <mtest/mtest.h>
+#endif
+
+module wire:size.impl;
+import :size;
+import :detail.layout;
+#ifdef ENABLE_TEST
+import mtest;
+#endif
+```
+
+Append the case after the helper definition.
+
+```cpp
+#ifdef ENABLE_TEST
+MTEST_CASE("short input") {
+    MTEST_CHECK_EQ(subtract_header(3), 0u);
+    MTEST_CHECK_EQ(subtract_header(4), 0u);
+    MTEST_CHECK_EQ(subtract_header(7), 3u);
+}
+#endif
+```
+
+After declaring the static library, register the tests with the helper.
 
 ```cmake
 include(CTest)

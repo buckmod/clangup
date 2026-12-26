@@ -93,11 +93,10 @@ or state in the same process.
 - Verify both test programs and the application. Check that the linker retains
   registration-only objects. A dependency can register cases in the same binary.
   Verify each runner selects only its module's cases and fails on an empty selection.
-  The cmk module starters share mtest. Guard its header, import and cases
-  with `ENABLE_TEST`. CMake selects Debug and Asan by default. Buck2 selects
-  Debug in the root cell. Keep the same module objects for the application
-  and runner within each configuration. Use `--list-ids` to inspect the linked
-  cases and `--isolate` to diagnose crashes. See the [CMake](references/example.md#cmake-and-ninja)
+  The cmk CMake starter enables mtest in Debug and Asan. Guard its header,
+  import and cases with `ENABLE_TEST`. In Buck2, check the project's test
+  targets and configuration. For a reusable library, keep test-only labels
+  local to its development workspace. See the [CMake](references/example.md#cmake-and-ninja)
   and [Buck2](references/example.md#buck2-and-rules_cppm) examples.
 - After changing the import graph, build and run an external consumer. Measure the effects
   of implementation and interface edits separately. Use plans, scans, and action logs to
