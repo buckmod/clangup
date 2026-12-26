@@ -2,7 +2,7 @@
 
 **Versioned C/C++ toolchains (`clangup`) and a pragmatic C++ project runner (`cmk`) for Linux and macOS.**
 
-- **`clangup`** installs Clang and GCC, composes target runtimes and sysroots, and manages versioned host tools such as CMake and Ninja.
+- **`clangup`** installs Clang and GCC, composes target runtimes and sysroots, and manages versioned host tools such as Buck2, CMake and Ninja.
 
 - **`cmk`** drives **CMake** projects (Ninja Multi-Config presets, sanitizers, C++20/23 modules, content-addressed external dependencies, in-tree Rust crates, `clang-format`/`clang-tidy`, and IDE presets).
 
@@ -79,7 +79,7 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 
 - [Audit Linux artifacts](docs/toolchains.md#audit-linux-artifacts) with `clangup audit` to check a sysroot baseline, compare releases and inspect staged shared libraries.
 
-- **[Managing toolchains (`clangup`)](docs/toolchains.md)** — Components (`clang`, `libcxx`, `gcc`), host requirements, package revisions, installing host build tools (`cmake`, `ninja`, `cmk`), offline reuse of installed releases, and handling removed upstream releases.
+- **[Managing toolchains (`clangup`)](docs/toolchains.md)** — Components (`clang`, `libcxx`, `gcc`), host requirements, package revisions, installing host build tools (`buck2`, `cmake`, `ninja`, `cmk`), offline reuse of installed releases, and handling removed upstream releases.
 
 ### CMake projects (`cmk`)
 
@@ -100,7 +100,7 @@ toolchains and developer commands, including `tine compdb`, `tine fmt` and
 - **[Release policy](docs/releases.md)** — 1.x public interface guarantees, trying prereleases, checksum/attestation verification, and release publishing.
 - **[Linux libc++ module manifest](docs/internals/linux-libcxx-module-manifest.md)** — How `clangup` pairs static libc++ with its `libc++.modules.json` manifest on Linux.
 - **[Build configurations across C++ dependencies](docs/internals/cxx-build-configurations.md)** — Design notes comparing multi-configuration dependency graphs across Bazel, Cargo, CMake 4.5, `cmk`, and Buck2.
-- **Maintainer guides**: [Building toolchain components](distribution/README.md) · [Patched CMake & Ninja tools](tools/README.md) · [Docker builder & seed images](docker/clangup-seed/README.md) · [Project templates](templates/README.md).
+- **Maintainer guides**: [Building toolchain components](distribution/README.md) · [Buck2, CMake and Ninja packages](tools/README.md) · [Docker builder & seed images](docker/clangup-seed/README.md) · [Project templates](templates/README.md).
 
 ## License
 

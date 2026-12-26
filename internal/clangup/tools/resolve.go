@@ -25,14 +25,20 @@ type Pin struct {
 }
 
 var (
-	numericVersion = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
-	privateCMake   = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+-clangup\.[1-9][0-9]*$`)
-	digestPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	numericVersion   = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
+	positiveRevision = regexp.MustCompile(`^[1-9][0-9]*$`)
+	privateCMake     = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+-clangup\.[1-9][0-9]*$`)
+	digestPattern    = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // Validate checks exact release names before constructing URLs or local paths.
 func Validate(name, version string) error {
 	switch name {
+	case "buck2":
+		date, revision, ok := strings.Cut(version, "-clangup.")
+		if _, err := time.Parse(time.DateOnly, date); ok && err == nil && positiveRevision.MatchString(revision) {
+			return nil
+		}
 	case "cmake":
 		if privateCMake.MatchString(version) {
 			return nil
@@ -43,7 +49,7 @@ func Validate(name, version string) error {
 			return nil
 		}
 	default:
-		return fmt.Errorf("unknown tool %q (expected cmake, ninja or cmk)", name)
+		return fmt.Errorf("unknown tool %q (expected buck2, cmake, ninja or cmk)", name)
 	}
 	return fmt.Errorf("invalid %s version %q, specify an exact release", name, version)
 }
@@ -95,7 +101,7 @@ func Resolve(name, version string) (Pin, error) {
 	err := toolchain.RetryTransfer(func() error {
 		var err error
 		switch {
-		case name == "ninja" || privateCMake.MatchString(version):
+		case name == "buck2" || name == "ninja" || privateCMake.MatchString(version):
 			pin, err = resolveR2(client, name, version)
 		case name == "cmake":
 			base := setting("CLANGUP_CMAKE_DOWNLOAD_BASE", "https://github.com/Kitware/CMake/releases/download")

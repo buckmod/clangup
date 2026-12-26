@@ -1,0 +1,1291 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index cf3256782490a2b35175899fd93e8e3e8ccca64b..7be313ced178e780aa8a9dddccfa1db8344e14b2 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2500,8 +2500,11 @@ dependencies = [
+  "derive_more 2.1.1",
+  "dice",
+  "dupe",
++ "flate2",
+  "pagable",
++ "tar",
+  "tokio",
++ "zstd",
+ ]
+ 
+ [[package]]
+diff --git a/app/buck2_common/src/legacy_configs/cells.rs b/app/buck2_common/src/legacy_configs/cells.rs
+index 170152bd64a0bc6116f47acdace8dc11098e1301..655ce9bd026b01a30ce1b99cd91bf6205188f1f5 100644
+--- a/app/buck2_common/src/legacy_configs/cells.rs
++++ b/app/buck2_common/src/legacy_configs/cells.rs
+@@ -18,6 +18,7 @@ use buck2_core::cells::CellResolver;
+ use buck2_core::cells::alias::NonEmptyCellAlias;
+ use buck2_core::cells::cell_root_path::CellRootPath;
+ use buck2_core::cells::cell_root_path::CellRootPathBuf;
++use buck2_core::cells::external::ArchiveCellSetup;
+ use buck2_core::cells::external::ExternalCellOrigin;
+ use buck2_core::cells::external::GitCellSetup;
+ use buck2_core::cells::external::GitObjectFormat;
+@@ -27,6 +28,7 @@ use buck2_core::fs::project_rel_path::ProjectRelativePath;
+ use buck2_error::BuckErrorContext;
+ use buck2_fs::paths::abs_path::AbsPath;
+ use buck2_fs::paths::forward_rel_path::ForwardRelativePath;
++use buck2_fs::paths::intern_forward_rel_path::IForwardRelativePath;
+ use buck2_hash::BuckMutSet;
+ use dice::DiceComputations;
+ use dupe::Dupe;
+@@ -567,6 +569,30 @@ impl BuckConfigBasedCells {
+ 
+         if value == "bundled" {
+             Ok(ExternalCellOrigin::Bundled(cell))
++        } else if value == "archive" {
++            let section = &format!("external_cell_{}", cell.as_str());
++            let url = get_config(section, "url")?;
++            if !url.starts_with("https://") && !url.starts_with("http://") {
++                return Err(buck2_error::buck2_error!(
++                    buck2_error::ErrorTag::Input,
++                    "Expected an HTTP(S) URL for {section}.url"
++                ));
++            }
++            let sha256 = get_config(section, "sha256")?;
++            GitObjectFormat::Sha256.check(sha256)?;
++            let prefix = config
++                .get(BuckconfigKeyRef {
++                    section,
++                    property: "strip_prefix",
++                })
++                .unwrap_or("");
++            let prefix = ForwardRelativePath::new(prefix)
++                .with_buck_error_context(|| format!("Invalid {section}.strip_prefix"))?;
++            Ok(ExternalCellOrigin::Archive(ArchiveCellSetup {
++                url: url.into(),
++                sha256: sha256.to_ascii_lowercase().into(),
++                strip_prefix: IForwardRelativePath::intern_directly(prefix),
++            }))
+         } else if value == "git" {
+             let section = &format!("external_cell_{}", cell.as_str());
+             let commit = get_config(section, "commit_hash")?;
+@@ -1443,6 +1469,37 @@ mod tests {
+         Ok(())
+     }
+ 
++    #[tokio::test]
++    async fn test_archive_external_cell() -> buck2_error::Result<()> {
++        initialize_external_cells_impl();
++        let digest = "AB".repeat(32);
++        let config = format!(
++            "[cells]\nroot = .\ndeps = vendor\n[external_cells]\ndeps = archive\n\
++             [external_cell_deps]\nurl = https://example.org/lib.tar.gz\nsha256 = {digest}\n"
++        );
++        for prefix in ["", "lib/source", "../outside", "/absolute"] {
++            let text = if prefix.is_empty() {
++                config.clone()
++            } else {
++                format!("{config}strip_prefix = {prefix}\n")
++            };
++            let mut files = TestConfigParserFileOps::new(&[(".buckconfig", &text)])?;
++            let parsed = BuckConfigBasedCells::testing_parse_with_file_ops(&mut files, &[]).await;
++            if matches!(prefix, "../outside" | "/absolute") {
++                assert!(parsed.is_err());
++                continue;
++            }
++            let resolver = parsed?.cell_resolver;
++            let cell = resolver.get(CellName::testing_new("deps"))?;
++            let Some(ExternalCellOrigin::Archive(setup)) = cell.external() else {
++                panic!("Expected archive origin");
++            };
++            assert_eq!(setup.sha256.as_ref(), digest.to_ascii_lowercase());
++            assert_eq!(setup.strip_prefix.as_str(), prefix);
++        }
++        Ok(())
++    }
++
+     #[tokio::test]
+     async fn test_git_external_cell() -> buck2_error::Result<()> {
+         initialize_external_cells_impl();
+diff --git a/app/buck2_core/src/cells/external.rs b/app/buck2_core/src/cells/external.rs
+index 7302e2746927ee9d41740e45567a9084e064a65c..a8bde67835fe11a74fbd67a39fca17cbb94ef2b0 100644
+--- a/app/buck2_core/src/cells/external.rs
++++ b/app/buck2_core/src/cells/external.rs
+@@ -14,16 +14,25 @@ use std::sync::Arc;
+ 
+ use allocative::Allocative;
+ use buck2_error::buck2_error;
++use buck2_fs::paths::intern_forward_rel_path::IForwardRelativePath;
+ use derive_more::Display;
+ use dupe::Dupe;
+ use pagable::Pagable;
+ 
+ use crate::cells::name::CellName;
+ 
+-#[derive(Debug, Clone, Dupe, Allocative, PartialEq, Eq, Pagable)]
++#[derive(Debug, Clone, Dupe, Allocative, PartialEq, Eq, Hash, Pagable)]
+ pub enum ExternalCellOrigin {
+     Bundled(CellName),
+     Git(GitCellSetup),
++    Archive(ArchiveCellSetup),
++}
++
++#[derive(Debug, Clone, Dupe, Allocative, PartialEq, Eq, Hash, Pagable)]
++pub struct ArchiveCellSetup {
++    pub url: Arc<str>,
++    pub sha256: Arc<str>,
++    pub strip_prefix: IForwardRelativePath,
+ }
+ 
+ #[derive(
+@@ -50,6 +59,7 @@ impl fmt::Display for ExternalCellOrigin {
+         match self {
+             Self::Bundled(cell) => write!(f, "bundled({cell})"),
+             Self::Git(git) => write!(f, "{git}"),
++            Self::Archive(a) => write!(f, "archive({}, {})", a.sha256, a.strip_prefix),
+         }
+     }
+ }
+diff --git a/app/buck2_core/src/fs/buck_out_path.rs b/app/buck2_core/src/fs/buck_out_path.rs
+index 9ef183860b9cbb7db19ab3e62323eea194987945..26e1607bb6dd7b6a518d40f7d4794d70067c29c4 100644
+--- a/app/buck2_core/src/fs/buck_out_path.rs
++++ b/app/buck2_core/src/fs/buck_out_path.rs
+@@ -328,22 +328,29 @@ impl BuckOutPathResolver {
+         path: &CellRelativePath,
+         origin: ExternalCellOrigin,
+     ) -> IProjectRelativePath {
++        let root = self.resolve_external_cell_root(&origin);
++        match origin {
++            ExternalCellOrigin::Archive(setup) => IProjectRelativePath::intern_concat_directly([
++                root.as_forward_relative_path(),
++                setup.strip_prefix.as_forward_relative_path(),
++                path.as_ref(),
++            ]),
++            _ => root.join(path.as_ref()),
++        }
++    }
++
++    /// The materializer tracks the entire download, even when a cell exposes one subdirectory.
++    pub fn resolve_external_cell_root(&self, origin: &ExternalCellOrigin) -> IProjectRelativePath {
++        let (kind, id) = match origin {
++            ExternalCellOrigin::Bundled(cell) => ("bundled", cell.as_str()),
++            ExternalCellOrigin::Git(setup) => ("git", setup.commit.as_ref()),
++            ExternalCellOrigin::Archive(setup) => ("archive", setup.sha256.as_ref()),
++        };
+         IProjectRelativePath::intern_concat_directly([
+             self.buck_out_v2.0.as_forward_relative_path(),
+             ForwardRelativePath::new("external_cells").unwrap(),
+-            match origin {
+-                ExternalCellOrigin::Bundled(_) => ForwardRelativePath::new("bundled").unwrap(),
+-                ExternalCellOrigin::Git(_) => ForwardRelativePath::new("git").unwrap(),
+-            },
+-            match &origin {
+-                ExternalCellOrigin::Bundled(cell) => {
+-                    ForwardRelativePath::new(cell.as_str()).unwrap()
+-                }
+-                ExternalCellOrigin::Git(setup) => {
+-                    ForwardRelativePath::new(setup.commit.as_ref()).unwrap()
+-                }
+-            },
+-            path.as_ref(),
++            ForwardRelativePath::new(kind).unwrap(),
++            ForwardRelativePath::new(id).unwrap(),
+         ])
+     }
+ 
+diff --git a/app/buck2_external_cells/BUCK b/app/buck2_external_cells/BUCK
+index 8d4f730a0ab4385d8fdbc7e33589bfce4314ba27..08c8eb037b5658b9a5612b9c05ad3b71375e7a47 100644
+--- a/app/buck2_external_cells/BUCK
++++ b/app/buck2_external_cells/BUCK
+@@ -12,7 +12,10 @@ rust_library(
+         "fbsource//third-party/rust:async-trait",
+         "fbsource//third-party/rust:blake3",
+         "fbsource//third-party/rust:derive_more",
++        "fbsource//third-party/rust:flate2",
++        "fbsource//third-party/rust:tar",
+         "fbsource//third-party/rust:tokio",
++        "fbsource//third-party/rust:zstd",
+         "//buck2/allocative/allocative:allocative",
+         "//buck2/app/buck2_build_api:buck2_build_api",
+         "//buck2/app/buck2_common:buck2_common",
+diff --git a/app/buck2_external_cells/Cargo.toml b/app/buck2_external_cells/Cargo.toml
+index 96e074d90ea133c0be8017d9e6a9e601a9453cdf..c91f24b1d42494196c3380ee897bd9a3e128ca0f 100644
+--- a/app/buck2_external_cells/Cargo.toml
++++ b/app/buck2_external_cells/Cargo.toml
+@@ -24,8 +24,11 @@ buck2_util.workspace = true
+ derive_more.workspace = true
+ dice.workspace = true
+ dupe.workspace = true
++flate2.workspace = true
+ pagable.workspace = true
++tar.workspace = true
+ tokio.workspace = true
++zstd.workspace = true
+ 
+ [lints]
+ workspace = true
+diff --git a/app/buck2_external_cells/src/archive.rs b/app/buck2_external_cells/src/archive.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..51122c585dbcfa48364d89039ae91aabac280993
+--- /dev/null
++++ b/app/buck2_external_cells/src/archive.rs
+@@ -0,0 +1,176 @@
++/*
++ * Copyright (c) Meta Platforms, Inc. and affiliates.
++ *
++ * This source code is dual-licensed under either the MIT license found in the
++ * LICENSE-MIT file in the root directory of this source tree or the Apache
++ * License, Version 2.0 found in the LICENSE-APACHE file in the root directory
++ * of this source tree. You may select, at your option, one of the
++ * above-listed licenses.
++ */
++
++use std::io::BufRead;
++use std::io::BufReader;
++use std::io::Read;
++use std::path::Component;
++use std::path::Path;
++
++use buck2_common::dice::data::HasProjectRoot;
++use buck2_common::http::HasHttpClient;
++use buck2_common::temp_path::TempPath;
++use buck2_core::cells::external::ArchiveCellSetup;
++use buck2_core::fs::project::ProjectRoot;
++use buck2_core::fs::project_rel_path::ProjectRelativePath;
++use buck2_core::fs::project_rel_path::ProjectRelativePathBuf;
++use buck2_error::BuckErrorContext;
++use buck2_error::BuckErrorOptionContext;
++use buck2_execute::digest_config::HasDigestConfig;
++use buck2_execute::execute::blocking::HasBlockingExecutor;
++use buck2_execute::execute::blocking::IoRequest;
++use buck2_execute::materialize::http::Checksum;
++use buck2_execute::materialize::http::http_download;
++use dice::CancellationContext;
++use dice::DiceComputations;
++use dupe::Dupe;
++
++pub(crate) async fn fetch(
++    ctx: &mut DiceComputations<'_>,
++    setup: &ArchiveCellSetup,
++    path: &ProjectRelativePath,
++    cancellations: &CancellationContext,
++) -> buck2_error::Result<()> {
++    let fs = ctx.get_project_root().await?.dupe();
++    let dest = fs.resolve(path);
++    let parent = dest
++        .parent()
++        .internal_error("Expected an external cell parent")?;
++    let file = TempPath::new_in(parent)?;
++    http_download(
++        ctx.per_transaction_data().get_http_client(),
++        &fs,
++        ctx.global_data().get_digest_config(),
++        &fs.relativize(file.path())?,
++        &setup.url,
++        &Checksum::Sha256(setup.sha256.dupe()),
++        false,
++    )
++    .await?;
++
++    ctx.get_blocking_executor()
++        .execute_io(
++            Box::new(Unpack {
++                file,
++                path: path.to_owned(),
++            }),
++            cancellations,
++        )
++        .await
++        .with_buck_error_context(|| format!("Extracting external cell archive {}", setup.sha256))
++}
++
++struct Unpack {
++    file: TempPath,
++    path: ProjectRelativePathBuf,
++}
++
++impl IoRequest for Unpack {
++    fn execute(self: Box<Self>, fs: &ProjectRoot) -> buck2_error::Result<()> {
++        let dest = fs.resolve(&self.path);
++        let staging = TempPath::new_in(dest.parent().internal_error("Missing cell parent")?)?;
++        let reader = BufReader::new(std::fs::File::open(self.file.path())?);
++        unpack(reader, staging.path().as_ref())?;
++        std::fs::rename(staging.path(), dest)?;
++        Ok(())
++    }
++}
++
++// A release URL need not have a file extension. Detect compression from the verified bytes.
++fn unpack(mut input: impl BufRead, dest: &Path) -> std::io::Result<()> {
++    let input: Box<dyn Read + '_> = match input.fill_buf()? {
++        [0x1f, 0x8b, ..] => Box::new(flate2::read::GzDecoder::new(input)),
++        [0x28, 0xb5, 0x2f, 0xfd, ..] => Box::new(zstd::stream::read::Decoder::with_buffer(input)?),
++        _ => Box::new(input),
++    };
++    std::fs::create_dir(dest)?;
++    let mut archive = tar::Archive::new(input);
++    archive.set_overwrite(false);
++    archive.set_mask(0o022);
++    for entry in archive.entries()? {
++        let mut entry = entry?;
++        let kind = entry.header().entry_type();
++        if kind.is_pax_global_extensions() {
++            continue;
++        }
++        let path = entry.path()?.into_owned();
++        if path
++            .components()
++            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
++        {
++            return Err(std::io::Error::other(format!(
++                "Invalid archive path: {}",
++                path.display()
++            )));
++        }
++        // A link could escape a cell even if its target stays within the archive.
++        if kind.is_dir() {
++            std::fs::create_dir_all(dest.join(path))?;
++        } else if !kind.is_file() || !entry.unpack_in(dest)? {
++            return Err(std::io::Error::other(format!(
++                "Unsupported archive entry: {}",
++                path.display()
++            )));
++        }
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use std::io::Write;
++
++    use buck2_common::temp_path::TempPath;
++
++    use super::unpack;
++
++    fn archive(path: &[u8], kind: tar::EntryType) -> Vec<u8> {
++        let mut builder = tar::Builder::new(Vec::new());
++        let mut header = tar::Header::new_gnu();
++        // Write the bytes directly so the builder also accepts malformed paths.
++        header.as_mut_bytes()[..path.len()].copy_from_slice(path);
++        header.set_mode(0o644);
++        header.set_size(4);
++        header.set_entry_type(kind);
++        header.set_cksum();
++        builder.append(&header, &b"test"[..]).unwrap();
++        builder.into_inner().unwrap()
++    }
++
++    #[test]
++    fn test_archive_formats() {
++        let tar = archive(b"release/BUCK", tar::EntryType::Regular);
++        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
++        gz.write_all(&tar).unwrap();
++        let zstd = zstd::stream::encode_all(&tar[..], 1).unwrap();
++        for bytes in [tar, gz.finish().unwrap(), zstd] {
++            let dest = TempPath::new().unwrap();
++            unpack(&bytes[..], dest.path().as_ref()).unwrap();
++            assert_eq!(
++                std::fs::read(dest.path().as_path().join("release/BUCK")).unwrap(),
++                b"test"
++            );
++        }
++    }
++
++    #[test]
++    fn test_reject_unsafe_entries() {
++        for bytes in [
++            archive(b"sub/../BUCK", tar::EntryType::Regular),
++            archive(b"/absolute", tar::EntryType::Directory),
++            archive(b"link", tar::EntryType::Symlink),
++            archive(b"link", tar::EntryType::Link),
++            archive(b"pipe", tar::EntryType::Fifo),
++        ] {
++            let dest = TempPath::new().unwrap();
++            assert!(unpack(&bytes[..], dest.path().as_ref()).is_err());
++        }
++    }
++}
+diff --git a/app/buck2_external_cells/src/fetched.rs b/app/buck2_external_cells/src/fetched.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..367726fc5e4cb515e2343fd2ff5934a3202aa956
+--- /dev/null
++++ b/app/buck2_external_cells/src/fetched.rs
+@@ -0,0 +1,366 @@
++/*
++ * Copyright (c) Meta Platforms, Inc. and affiliates.
++ *
++ * This source code is dual-licensed under either the MIT license found in the
++ * LICENSE-MIT file in the root directory of this source tree or the Apache
++ * License, Version 2.0 found in the LICENSE-APACHE file in the root directory
++ * of this source tree. You may select, at your option, one of the
++ * above-listed licenses.
++ */
++
++use std::sync::Arc;
++use std::sync::Mutex;
++use std::sync::OnceLock;
++
++use buck2_build_api::actions::artifact::get_artifact_fs::GetArtifactFs;
++use buck2_build_api::materialize::invocation_re_use_case;
++use buck2_common::dice::data::HasProjectRoot;
++use buck2_common::file_ops::delegate::FileOpsDelegate;
++use buck2_common::file_ops::metadata::FileDigestConfig;
++use buck2_common::file_ops::metadata::FileType;
++use buck2_common::file_ops::metadata::RawPathMetadata;
++use buck2_common::io::IoProvider;
++use buck2_common::io::fs::FsIoProvider;
++use buck2_core::cells::cell_path::CellPath;
++use buck2_core::cells::external::ExternalCellOrigin;
++use buck2_core::cells::i_cell_relative_path::ICellRelativePath;
++use buck2_core::cells::name::CellName;
++use buck2_core::cells::paths::CellRelativePath;
++use buck2_core::fs::buck_out_path::BuckOutPathResolver;
++use buck2_core::fs::i_project_rel_path::IProjectRelativePath;
++use buck2_core::fs::project_rel_path::ProjectRelativePath;
++use buck2_core::fs::project_rel_path::ProjectRelativePathBuf;
++use buck2_directory::directory::directory::Directory;
++use buck2_error::BuckErrorContext;
++use buck2_error::BuckErrorOptionContext;
++use buck2_error::internal_error;
++use buck2_execute::artifact_value::ArtifactValue;
++use buck2_execute::digest_config::HasDigestConfig;
++use buck2_execute::directory::INTERNER;
++use buck2_execute::entry::build_entry_from_disk;
++use buck2_execute::execute::blocking::HasBlockingExecutor;
++use buck2_execute::execute::clean_output_paths::CleanOutputPaths;
++use buck2_execute::materialize::materializer::DeclareArtifactPayload;
++use buck2_execute::materialize::materializer::HasMaterializer;
++use buck2_execute::materialize::materializer::MaterializationPurpose;
++use buck2_execute::materialize::materializer::MaterializeRequest;
++use buck2_execute::materialize::materializer::Materializer;
++use buck2_execute::materialize::materializer::ReadLease;
++use buck2_fs::paths::file_name::FileName;
++use buck2_hash::BuckMutMap;
++use buck2_util::arc_str::PackedStringSlice;
++use buck2_util::arc_str::PackedStringSliceBuilder;
++use dice::CancellationContext;
++use dice::DiceComputations;
++use dice::EqualityBehavior;
++use dice::Key;
++use dice::OkPagableValueSerialize;
++use dice::ValueSerialize;
++use dupe::Dupe;
++use pagable::Pagable;
++use pagable::pagable_typetag;
++use tokio::sync::OnceCell;
++
++async fn download_impl(
++    ctx: &mut DiceComputations<'_>,
++    setup: &ExternalCellOrigin,
++    path: &ProjectRelativePath,
++    materializer: &dyn Materializer,
++    cancellations: &CancellationContext,
++) -> buck2_error::Result<()> {
++    let io = ctx.get_blocking_executor();
++    // Held until the fetched checkout is reported below.
++    let output_lease = materializer.prepare_outputs(vec![path.to_owned()]).await?;
++    io.execute_io(
++        Box::new(CleanOutputPaths {
++            paths: vec![path.to_owned()],
++        }),
++        cancellations,
++    )
++    .await?;
++
++    match setup {
++        ExternalCellOrigin::Git(git) => crate::git::fetch(ctx, git, path, cancellations).await?,
++        ExternalCellOrigin::Archive(archive) => {
++            crate::archive::fetch(ctx, archive, path, cancellations).await?
++        }
++        ExternalCellOrigin::Bundled(_) => {
++            return Err(internal_error!("Cannot fetch a bundled cell"));
++        }
++    }
++
++    // Read and hash the contents. We have to do this because the materializer requires an artifact
++    // value. This work is kind of duplicated with the reading in the fileops, but only the first
++    // time the contents are downloaded. On subsequent invocations of the daemon, we won't rerun
++    // this however, so that case will still avoid doing unnecessary work.
++    let project_root = ctx.get_project_root().await?.dupe();
++    let proj_root = project_root.root();
++    let abs_path = proj_root.join(path);
++    let digest_config = ctx.global_data().get_digest_config();
++    let file_digest_config = FileDigestConfig::build(digest_config.cas_digest_config());
++    let entry = build_entry_from_disk(abs_path, file_digest_config, io, proj_root)
++        .await?
++        .0
++        .with_internal_error(|| format!("Missing external cell after fetching {setup}"))?;
++    let entry = entry.map_dir(|d| {
++        d.to_builder()
++            .fingerprint(digest_config.as_directory_serializer())
++            .shared(&*INTERNER)
++    });
++
++    materializer
++        .declare_existing(
++            &output_lease,
++            vec![DeclareArtifactPayload {
++                path: path.to_owned(),
++                artifact: ArtifactValue::new(entry, None),
++            }],
++        )
++        .await?;
++
++    Ok(())
++}
++
++async fn download_and_materialize(
++    ctx: &mut DiceComputations<'_>,
++    path: &ProjectRelativePath,
++    setup: &ExternalCellOrigin,
++    cancellations: &CancellationContext,
++) -> buck2_error::Result<()> {
++    let materializer = ctx.per_transaction_data().get_materializer();
++
++    if materializer.has_artifact_at(path.to_owned()).await? {
++        return Ok(());
++    }
++
++    // Cell names, URLs and subdirectories can differ while the output directory is shared.
++    // All concurrent readers must observe the same result, including a failed download.
++    type Fetch = Arc<OnceCell<buck2_error::Result<()>>>;
++    static DOWNLOADS: OnceLock<Mutex<BuckMutMap<ProjectRelativePathBuf, Fetch>>> = OnceLock::new();
++    let downloads = DOWNLOADS.get_or_init(Default::default);
++    let fetch = downloads
++        .lock()
++        .unwrap()
++        .entry(path.to_owned())
++        .or_default()
++        .dupe();
++    cancellations
++        .critical_section(|| async {
++            fetch
++                .get_or_init(|| async {
++                    // Another fetch may have finished since the first cache lookup.
++                    let result = match materializer.has_artifact_at(path.to_owned()).await {
++                        Ok(true) => Ok(()),
++                        Ok(false) => {
++                            download_impl(ctx, setup, path, &*materializer, cancellations).await
++                        }
++                        Err(e) => Err(e),
++                    };
++                    downloads.lock().unwrap().remove(path);
++                    result
++                })
++                .await
++                .dupe()
++        })
++        .await
++}
++
++#[derive(allocative::Allocative, Pagable)]
++pub(crate) struct FetchedFileOpsDelegate {
++    buck_out_resolver: BuckOutPathResolver,
++    cell: CellName,
++    setup: ExternalCellOrigin,
++    // The fs accesses in this code are sort of a mix between source file accesses and buck-out
++    // accesses. Unconditionally using an `FsIoProvider` turns out to give all the right behavior
++    io: FsIoProvider,
++}
++
++impl FetchedFileOpsDelegate {
++    fn resolve(&self, path: &CellRelativePath) -> IProjectRelativePath {
++        self.buck_out_resolver
++            .resolve_external_cell_source(path, self.setup.dupe())
++    }
++
++    fn download_root(&self) -> IProjectRelativePath {
++        self.buck_out_resolver
++            .resolve_external_cell_root(&self.setup)
++    }
++
++    fn get_base_path(&self) -> IProjectRelativePath {
++        self.resolve(CellRelativePath::empty())
++    }
++}
++
++#[async_trait::async_trait]
++impl FileOpsDelegate for FetchedFileOpsDelegate {
++    async fn read_file_if_exists(
++        &self,
++        _ctx: &mut DiceComputations<'_>,
++        path: ICellRelativePath,
++    ) -> buck2_error::Result<Option<String>> {
++        let project_path = self.resolve(&path);
++        (&self.io as &dyn IoProvider)
++            .read_file_if_exists(project_path)
++            .await
++    }
++
++    async fn read_dir(
++        &self,
++        _ctx: &mut DiceComputations<'_>,
++        path: ICellRelativePath,
++    ) -> buck2_error::Result<PackedStringSlice<FileName, FileType>> {
++        let project_path = self.resolve(&path);
++        let entries = (&self.io as &dyn IoProvider)
++            .read_dir(project_path)
++            .await
++            .with_buck_error_context(|| format!("Error listing dir `{path}`"))?
++            .into_entries();
++
++        // Pack into a sorted compact representation. `read_dir` is not
++        // guaranteed to return entries in any particular order.
++        let mut builder: PackedStringSliceBuilder<FileName, FileType> =
++            PackedStringSliceBuilder::with_capacity(entries.len());
++        for e in &entries {
++            builder.push(&e.file_name, e.file_type);
++        }
++        Ok(builder.sort_and_build())
++    }
++
++    async fn read_path_metadata_if_exists(
++        &self,
++        _ctx: &mut DiceComputations<'_>,
++        path: ICellRelativePath,
++    ) -> buck2_error::Result<Option<RawPathMetadata>> {
++        let project_path = self.resolve(&path);
++
++        let Some(metadata) = (&self.io as &dyn IoProvider)
++            .read_path_metadata_if_exists(project_path)
++            .await
++            .with_buck_error_context(|| format!("Error accessing metadata for path `{path}`"))?
++        else {
++            return Ok(None);
++        };
++        Ok(Some(metadata.try_map(
++            |path| match path.strip_prefix_opt(self.get_base_path()) {
++                Some(path) => Ok(CellPath::new(self.cell, CellRelativePath::new(path))),
++                None => Err(internal_error!(
++                    "Non-cell internal symlink at `{}` in cell `{}`",
++                    path,
++                    self.cell
++                )),
++            },
++        )?))
++    }
++}
++
++pub(crate) async fn get_file_ops_delegate(
++    ctx: &mut DiceComputations<'_>,
++    cell: CellName,
++    setup: ExternalCellOrigin,
++) -> buck2_error::Result<Arc<FetchedFileOpsDelegate>> {
++    #[derive(
++        dupe::Dupe,
++        Clone,
++        Debug,
++        derive_more::Display,
++        PartialEq,
++        Eq,
++        Hash,
++        allocative::Allocative,
++        Pagable
++    )]
++    #[display("({}, {})", _0, _1)]
++    #[pagable_typetag(dice::DiceKeyDyn)]
++    struct FetchedFileOpsDelegateKey(CellName, ExternalCellOrigin);
++
++    #[async_trait::async_trait]
++    impl Key for FetchedFileOpsDelegateKey {
++        type Value = buck2_error::Result<Arc<FetchedFileOpsDelegate>>;
++
++        async fn compute(
++            &self,
++            ctx: &mut DiceComputations,
++            cancellations: &CancellationContext,
++        ) -> Self::Value {
++            let artifact_fs = ctx.get_artifact_fs().await?;
++            let ops = FetchedFileOpsDelegate {
++                buck_out_resolver: artifact_fs.buck_out_path_resolver().clone(),
++                cell: self.0,
++                setup: self.1.dupe(),
++                io: FsIoProvider::new(
++                    artifact_fs.fs().dupe(),
++                    ctx.global_data().get_digest_config().cas_digest_config(),
++                    false,
++                ),
++            };
++            download_and_materialize(ctx, &ops.download_root(), &self.1, cancellations).await?;
++            if let ExternalCellOrigin::Archive(archive) = &self.1 {
++                if !archive.strip_prefix.is_empty()
++                    && !matches!(
++                        (&ops.io as &dyn IoProvider)
++                            .read_path_metadata_if_exists(ops.get_base_path())
++                            .await?,
++                        Some(RawPathMetadata::Directory)
++                    )
++                {
++                    return Err(buck2_error::buck2_error!(
++                        buck2_error::ErrorTag::Input,
++                        "Archive strip_prefix `{}` is not a directory in cell `{}`",
++                        archive.strip_prefix,
++                        self.0
++                    ));
++                }
++            }
++            Ok(Arc::new(ops))
++        }
++
++        fn validity(value: &Self::Value) -> bool {
++            value.is_ok()
++        }
++
++        fn equality_behavior() -> EqualityBehavior<Self::Value> {
++            EqualityBehavior::AlwaysUnequal
++        }
++
++        fn value_serialize() -> impl ValueSerialize<Value = Self::Value> {
++            OkPagableValueSerialize::<Self::Value>::new()
++        }
++    }
++
++    ctx.compute(&FetchedFileOpsDelegateKey(cell, setup))
++        .await?
++        .dupe()
++}
++
++/// Puts the whole cell on disk and returns where, with the lease its reader holds.
++pub(crate) async fn materialize_all(
++    ctx: &mut DiceComputations<'_>,
++    cell: CellName,
++    setup: ExternalCellOrigin,
++) -> buck2_error::Result<(ProjectRelativePathBuf, ReadLease)> {
++    // Get the `FetchedFileOpsDelegate` instance to make sure all the data is materialized.
++    let ops = get_file_ops_delegate(ctx, cell, setup.dupe()).await?;
++    let path = ops.download_root().to_buf();
++    // The checkout is tracked as one root, whose value the materializer has; asking for it by
++    // that value is what holds it for the reader.
++    let materializer = ctx.per_transaction_data().get_materializer();
++    let entry = materializer
++        .get_artifact_entries_for_materialized_paths(vec![path.clone()], false)
++        .await?
++        .pop()
++        .flatten()
++        .map(|(_, entry)| entry)
++        .with_internal_error(|| {
++            format!("The external cell at `{path}` is not tracked after its download")
++        })?;
++    let re_use_case = invocation_re_use_case(ctx);
++    let response = materializer
++        .materialize(MaterializeRequest {
++            artifacts: vec![(path.clone(), ArtifactValue::new(entry, None))],
++            outputs: Vec::new(),
++            purpose: MaterializationPurpose::IntermediateOnly,
++            re_use_case,
++        })
++        .await?;
++    Ok((ops.get_base_path().to_buf(), response.ensure_results_ok()?))
++}
+diff --git a/app/buck2_external_cells/src/git.rs b/app/buck2_external_cells/src/git.rs
+index f7708d5136911a6b529a203ac0e5540274917950..d5003cb187db081d0d5283e9dea66f78ca357b41 100644
+--- a/app/buck2_external_cells/src/git.rs
++++ b/app/buck2_external_cells/src/git.rs
+@@ -8,69 +8,25 @@
+  * above-listed licenses.
+  */
+ 
+-use std::collections::hash_map;
+ use std::process::Command;
+ use std::process::ExitStatus;
+ use std::process::Stdio;
+-use std::sync::Arc;
+ use std::sync::LazyLock;
+-use std::sync::Mutex;
+-use std::sync::OnceLock;
+ 
+-use buck2_build_api::actions::artifact::get_artifact_fs::GetArtifactFs;
+-use buck2_build_api::materialize::invocation_re_use_case;
+-use buck2_common::dice::data::HasProjectRoot;
+-use buck2_common::file_ops::delegate::FileOpsDelegate;
+-use buck2_common::file_ops::metadata::FileDigestConfig;
+-use buck2_common::file_ops::metadata::FileType;
+-use buck2_common::file_ops::metadata::RawPathMetadata;
+-use buck2_common::io::IoProvider;
+-use buck2_common::io::fs::FsIoProvider;
+-use buck2_core::cells::cell_path::CellPath;
+-use buck2_core::cells::external::ExternalCellOrigin;
+ use buck2_core::cells::external::GitCellSetup;
+-use buck2_core::cells::i_cell_relative_path::ICellRelativePath;
+-use buck2_core::cells::name::CellName;
+-use buck2_core::cells::paths::CellRelativePath;
+-use buck2_core::fs::buck_out_path::BuckOutPathResolver;
+-use buck2_core::fs::i_project_rel_path::IProjectRelativePath;
+ use buck2_core::fs::project_rel_path::ProjectRelativePath;
+ use buck2_core::fs::project_rel_path::ProjectRelativePathBuf;
+-use buck2_directory::directory::directory::Directory;
+ use buck2_error::BuckErrorContext;
+-use buck2_error::BuckErrorOptionContext;
+-use buck2_error::internal_error;
+-use buck2_execute::artifact_value::ArtifactValue;
+-use buck2_execute::digest_config::HasDigestConfig;
+-use buck2_execute::directory::INTERNER;
+-use buck2_execute::entry::build_entry_from_disk;
+ use buck2_execute::execute::blocking::HasBlockingExecutor;
+ use buck2_execute::execute::blocking::IoRequest;
+ use buck2_execute::execute::clean_output_paths::CleanOutputPaths;
+-use buck2_execute::materialize::materializer::DeclareArtifactPayload;
+-use buck2_execute::materialize::materializer::HasMaterializer;
+-use buck2_execute::materialize::materializer::MaterializationPurpose;
+-use buck2_execute::materialize::materializer::MaterializeRequest;
+-use buck2_execute::materialize::materializer::Materializer;
+-use buck2_execute::materialize::materializer::ReadLease;
+ use buck2_fs::fs_util;
+ use buck2_fs::paths::abs_norm_path::AbsNormPath;
+-use buck2_fs::paths::file_name::FileName;
+ use buck2_fs::paths::forward_rel_path::ForwardRelativePath;
+-use buck2_hash::BuckMutMap;
+-use buck2_util::arc_str::PackedStringSlice;
+-use buck2_util::arc_str::PackedStringSliceBuilder;
+ use buck2_util::process::background_command;
+ use dice::CancellationContext;
+ use dice::DiceComputations;
+-use dice::EqualityBehavior;
+-use dice::Key;
+-use dice::OkPagableValueSerialize;
+-use dice::ValueSerialize;
+ use dupe::Dupe;
+-use pagable::Pagable;
+-use pagable::pagable_typetag;
+-use tokio::sync::Semaphore;
+ 
+ #[derive(buck2_error::Error, Debug)]
+ #[buck2(tag = Tier0)]
+@@ -80,8 +36,6 @@ enum GitError {
+         exit_code: ExitStatus,
+         stderr: String,
+     },
+-    #[error("Expected git to create a directory at the checkout location")]
+-    NoDirectory,
+ }
+ 
+ struct GitFetchIoRequest {
+@@ -181,24 +135,13 @@ impl IoRequest for GitFetchIoRequest {
+     }
+ }
+ 
+-async fn download_impl(
+-    ctx: &mut DiceComputations<'_>,
++pub(crate) async fn fetch(
++    ctx: &DiceComputations<'_>,
+     setup: &GitCellSetup,
+     path: &ProjectRelativePath,
+-    materializer: &dyn Materializer,
+     cancellations: &CancellationContext,
+ ) -> buck2_error::Result<()> {
+     let io = ctx.get_blocking_executor();
+-    // Held until the fetched checkout is reported below.
+-    let output_lease = materializer.prepare_outputs(vec![path.to_owned()]).await?;
+-    io.execute_io(
+-        Box::new(CleanOutputPaths {
+-            paths: vec![path.to_owned()],
+-        }),
+-        cancellations,
+-    )
+-    .await?;
+-
+     io.execute_io(
+         Box::new(GitFetchIoRequest {
+             setup: setup.dupe(),
+@@ -216,282 +159,5 @@ async fn download_impl(
+         }),
+         cancellations,
+     )
+-    .await?;
+-
+-    // Read and hash the contents. We have to do this because the materializer requires an artifact
+-    // value. This work is kind of duplicated with the reading in the fileops, but only the first
+-    // time the contents are downloaded. On subsequent invocations of the daemon, we won't rerun
+-    // this however, so that case will still avoid doing unnecessary work.
+-    let project_root = ctx.get_project_root().await?.dupe();
+-    let proj_root = project_root.root();
+-    let abs_path = proj_root.join(path);
+-    let digest_config = ctx.global_data().get_digest_config();
+-    let file_digest_config = FileDigestConfig::build(digest_config.cas_digest_config());
+-    let entry = build_entry_from_disk(abs_path, file_digest_config, io, proj_root)
+-        .await?
+-        .0
+-        .ok_or(GitError::NoDirectory)?;
+-    let entry = entry.map_dir(|d| {
+-        d.to_builder()
+-            .fingerprint(digest_config.as_directory_serializer())
+-            .shared(&*INTERNER)
+-    });
+-
+-    materializer
+-        .declare_existing(
+-            &output_lease,
+-            vec![DeclareArtifactPayload {
+-                path: path.to_owned(),
+-                artifact: ArtifactValue::new(entry, None),
+-            }],
+-        )
+-        .await?;
+-
+-    Ok(())
+-}
+-
+-async fn download_and_materialize(
+-    ctx: &mut DiceComputations<'_>,
+-    path: &ProjectRelativePath,
+-    setup: &GitCellSetup,
+-    cancellations: &CancellationContext,
+-) -> buck2_error::Result<()> {
+-    let materializer = ctx.per_transaction_data().get_materializer();
+-
+-    if materializer.has_artifact_at(path.to_owned()).await? {
+-        return Ok(());
+-    }
+-
+-    // A map of commit hashes to semaphores that are actually condvars which protect access to the
+-    // directory associated with that commit
+-    static DIRECTORY_LICENSES: OnceLock<Mutex<BuckMutMap<Arc<str>, Arc<Semaphore>>>> =
+-        OnceLock::new();
+-
+-    // We have to write this in a slightly funny way to convince the compiler that there's no
+-    // `map_guard` being held across an await point
+-    let semaphore;
+-    let semaphore_guard;
+-    'populate: {
+-        'wait: {
+-            let mut map_guard = DIRECTORY_LICENSES
+-                .get_or_init(Default::default)
+-                .lock()
+-                .unwrap();
+-            let entry = map_guard.entry(setup.commit.dupe());
+-
+-            match entry {
+-                hash_map::Entry::Occupied(entry) => {
+-                    // There's another key simultaneously populating this directory. Just wait for
+-                    // it to finish and then return. We don't need to check the contents of the
+-                    // directory, since we assume that the commit hash uniquely identifies those.
+-                    semaphore = entry.get().dupe();
+-                    break 'wait;
+-                }
+-                hash_map::Entry::Vacant(entry) => {
+-                    // It's on us to populate this directory. Make a condvar so that we block other accesses
+-                    semaphore = Arc::new(Semaphore::new(1));
+-                    semaphore_guard = semaphore.try_acquire().unwrap(); // we know there's a permit available
+-                    entry.insert(semaphore.dupe());
+-                    break 'populate;
+-                }
+-            }
+-        }
+-
+-        drop(semaphore.acquire().await.unwrap());
+-        return Ok(());
+-    }
+-
+-    // Don't allow the actual download step to be cancelled. In principle it might be possible to
+-    // properly clean up after a cancellation within the execution of this key, but we'd also have
+-    // to deal with another key that might be waiting on this download to finish, which would be
+-    // pretty complicated to deal with.
+-    let res = cancellations
+-        .critical_section(|| download_impl(ctx, setup, path, &*materializer, cancellations))
+-        .await;
+-
+-    // Give up our lock
+-    drop(semaphore_guard);
+-    DIRECTORY_LICENSES
+-        .get()
+-        .unwrap()
+-        .lock()
+-        .unwrap()
+-        .remove(&setup.commit)
+-        .unwrap();
+-
+-    res
+-}
+-
+-#[derive(allocative::Allocative, Pagable)]
+-pub(crate) struct GitFileOpsDelegate {
+-    buck_out_resolver: BuckOutPathResolver,
+-    cell: CellName,
+-    setup: GitCellSetup,
+-    // The fs accesses in this code are sort of a mix between source file accesses and buck-out
+-    // accesses. Unconditionally using an `FsIoProvider` turns out to give all the right behavior
+-    io: FsIoProvider,
+-}
+-
+-impl GitFileOpsDelegate {
+-    fn resolve(&self, path: &CellRelativePath) -> IProjectRelativePath {
+-        self.buck_out_resolver
+-            .resolve_external_cell_source(path, ExternalCellOrigin::Git(self.setup.dupe()))
+-    }
+-
+-    fn get_base_path(&self) -> IProjectRelativePath {
+-        self.resolve(CellRelativePath::empty())
+-    }
+-}
+-
+-#[async_trait::async_trait]
+-impl FileOpsDelegate for GitFileOpsDelegate {
+-    async fn read_file_if_exists(
+-        &self,
+-        _ctx: &mut DiceComputations<'_>,
+-        path: ICellRelativePath,
+-    ) -> buck2_error::Result<Option<String>> {
+-        let project_path = self.resolve(&path);
+-        (&self.io as &dyn IoProvider)
+-            .read_file_if_exists(project_path)
+-            .await
+-    }
+-
+-    async fn read_dir(
+-        &self,
+-        _ctx: &mut DiceComputations<'_>,
+-        path: ICellRelativePath,
+-    ) -> buck2_error::Result<PackedStringSlice<FileName, FileType>> {
+-        let project_path = self.resolve(&path);
+-        let entries = (&self.io as &dyn IoProvider)
+-            .read_dir(project_path)
+-            .await
+-            .with_buck_error_context(|| format!("Error listing dir `{path}`"))?
+-            .into_entries();
+-
+-        // Pack into a sorted compact representation. `read_dir` is not
+-        // guaranteed to return entries in any particular order.
+-        let mut builder: PackedStringSliceBuilder<FileName, FileType> =
+-            PackedStringSliceBuilder::with_capacity(entries.len());
+-        for e in &entries {
+-            builder.push(&e.file_name, e.file_type);
+-        }
+-        Ok(builder.sort_and_build())
+-    }
+-
+-    async fn read_path_metadata_if_exists(
+-        &self,
+-        _ctx: &mut DiceComputations<'_>,
+-        path: ICellRelativePath,
+-    ) -> buck2_error::Result<Option<RawPathMetadata>> {
+-        let project_path = self.resolve(&path);
+-
+-        let Some(metadata) = (&self.io as &dyn IoProvider)
+-            .read_path_metadata_if_exists(project_path)
+-            .await
+-            .with_buck_error_context(|| format!("Error accessing metadata for path `{path}`"))?
+-        else {
+-            return Ok(None);
+-        };
+-        Ok(Some(metadata.try_map(
+-            |path| match path.strip_prefix_opt(self.get_base_path()) {
+-                Some(path) => Ok(CellPath::new(self.cell, CellRelativePath::new(path))),
+-                None => Err(internal_error!(
+-                    "Non-cell internal symlink at `{}` in cell `{}`",
+-                    path,
+-                    self.cell
+-                )),
+-            },
+-        )?))
+-    }
+-}
+-
+-pub(crate) async fn get_file_ops_delegate(
+-    ctx: &mut DiceComputations<'_>,
+-    cell: CellName,
+-    setup: GitCellSetup,
+-) -> buck2_error::Result<Arc<GitFileOpsDelegate>> {
+-    #[derive(
+-        dupe::Dupe,
+-        Clone,
+-        Debug,
+-        derive_more::Display,
+-        PartialEq,
+-        Eq,
+-        Hash,
+-        allocative::Allocative,
+-        Pagable
+-    )]
+-    #[display("({}, {})", _0, _1)]
+-    #[pagable_typetag(dice::DiceKeyDyn)]
+-    struct GitFileOpsDelegateKey(CellName, GitCellSetup);
+-
+-    #[async_trait::async_trait]
+-    impl Key for GitFileOpsDelegateKey {
+-        type Value = buck2_error::Result<Arc<GitFileOpsDelegate>>;
+-
+-        async fn compute(
+-            &self,
+-            ctx: &mut DiceComputations,
+-            cancellations: &CancellationContext,
+-        ) -> Self::Value {
+-            let artifact_fs = ctx.get_artifact_fs().await?;
+-            let ops = GitFileOpsDelegate {
+-                buck_out_resolver: artifact_fs.buck_out_path_resolver().clone(),
+-                cell: self.0,
+-                setup: self.1.dupe(),
+-                io: FsIoProvider::new(
+-                    artifact_fs.fs().dupe(),
+-                    ctx.global_data().get_digest_config().cas_digest_config(),
+-                    false,
+-                ),
+-            };
+-            download_and_materialize(ctx, &ops.get_base_path(), &self.1, cancellations).await?;
+-            Ok(Arc::new(ops))
+-        }
+-
+-        fn equality_behavior() -> EqualityBehavior<Self::Value> {
+-            EqualityBehavior::AlwaysUnequal
+-        }
+-
+-        fn value_serialize() -> impl ValueSerialize<Value = Self::Value> {
+-            OkPagableValueSerialize::<Self::Value>::new()
+-        }
+-    }
+-
+-    ctx.compute(&GitFileOpsDelegateKey(cell, setup))
+-        .await?
+-        .dupe()
+-}
+-
+-/// Puts the whole cell on disk and returns where, with the lease its reader holds.
+-pub(crate) async fn materialize_all(
+-    ctx: &mut DiceComputations<'_>,
+-    cell: CellName,
+-    setup: GitCellSetup,
+-) -> buck2_error::Result<(ProjectRelativePathBuf, ReadLease)> {
+-    // Get the `GitFileOpsDelegate` instance to make sure all the data is materialized.
+-    let ops = get_file_ops_delegate(ctx, cell, setup.dupe()).await?;
+-    let path = ops.get_base_path().to_buf();
+-    // The checkout is tracked as one root, whose value the materializer has; asking for it by
+-    // that value is what holds it for the reader.
+-    let materializer = ctx.per_transaction_data().get_materializer();
+-    let entry = materializer
+-        .get_artifact_entries_for_materialized_paths(vec![path.clone()], false)
+-        .await?
+-        .pop()
+-        .flatten()
+-        .map(|(_, entry)| entry)
+-        .with_internal_error(|| {
+-            format!("The git cell at `{path}` is not tracked after its download")
+-        })?;
+-    let re_use_case = invocation_re_use_case(ctx);
+-    let response = materializer
+-        .materialize(MaterializeRequest {
+-            artifacts: vec![(path.clone(), ArtifactValue::new(entry, None))],
+-            outputs: Vec::new(),
+-            purpose: MaterializationPurpose::IntermediateOnly,
+-            re_use_case,
+-        })
+-        .await?;
+-    Ok((path, response.ensure_results_ok()?))
++    .await
+ }
+diff --git a/app/buck2_external_cells/src/lib.rs b/app/buck2_external_cells/src/lib.rs
+index 8b9c244c2b5f895d5c051006a8b62921f4686927..fa062db7bbbc784e457def644f196bd7d62dbcf2 100644
+--- a/app/buck2_external_cells/src/lib.rs
++++ b/app/buck2_external_cells/src/lib.rs
+@@ -28,7 +28,9 @@ use buck2_execute::execute::readonly_outputs::make_output_paths_writable;
+ use dice::DiceComputations;
+ use dupe::Dupe;
+ 
++mod archive;
+ mod bundled;
++mod fetched;
+ mod git;
+ 
+ struct ConcreteExternalCellsImpl;
+@@ -52,8 +54,8 @@ impl buck2_common::external_cells::ExternalCellsImpl for ConcreteExternalCellsIm
+             ExternalCellOrigin::Bundled(cell_name) => {
+                 Ok(bundled::get_file_ops_delegate(ctx, cell_name).await? as _)
+             }
+-            ExternalCellOrigin::Git(setup) => {
+-                Ok(git::get_file_ops_delegate(ctx, cell_name, setup).await? as _)
++            ExternalCellOrigin::Git(_) | ExternalCellOrigin::Archive(_) => {
++                Ok(fetched::get_file_ops_delegate(ctx, cell_name, origin).await? as _)
+             }
+         }
+     }
+@@ -94,7 +96,9 @@ impl buck2_common::external_cells::ExternalCellsImpl for ConcreteExternalCellsIm
+         // now.
+         let (materialized_path, lease) = match origin {
+             ExternalCellOrigin::Bundled(cell) => bundled::materialize_all(ctx, cell).await?,
+-            ExternalCellOrigin::Git(setup) => git::materialize_all(ctx, cell, setup).await?,
++            ExternalCellOrigin::Git(_) | ExternalCellOrigin::Archive(_) => {
++                fetched::materialize_all(ctx, cell, origin).await?
++            }
+         };
+ 
+         let fs = io.project_root().dupe();
+diff --git a/docs/concepts/buckconfig.md b/docs/concepts/buckconfig.md
+index 47512edeb06219358c6ee9894194d0a2fe90a2c2..bc88dbe04e6dec94a8b6a91b690f952740b7116c 100644
+--- a/docs/concepts/buckconfig.md
++++ b/docs/concepts/buckconfig.md
+@@ -431,9 +431,9 @@ name for this section.
+ Declares cells whose contents Buck2 fetches instead of reading them from the
+ repository. The value is the cell's origin: `bundled` uses a copy of the cell
+ shipped inside the `buck2` binary (available for `prelude`), `git` checks out a
+-commit from a Git repository, and `disabled` treats the entry as an ordinary
+-cell. The cell still needs a path in `[cells]`, and no other cell may be nested
+-inside it.
++commit from a Git repository, `archive` downloads a tarball, and `disabled` treats
++the entry as an ordinary cell. The cell still needs a path in `[cells]`, and no
++other cell may be nested inside it.
+ 
+ ```ini
+ [external_cells]
+@@ -452,6 +452,9 @@ A `git` cell reads its details from the `[external_cell_<cell>]` section:
+ | `commit_hash`   | Full hash of the commit to check out.                                                                        |
+ | `object_format` | Hash function of the repository, `sha1` or `sha256`. Defaults to validating `commit_hash` as a SHA-1 hash.  |
+ 
++An `archive` cell reads `url` and `sha256` from `[external_cell_<cell>]`.
++Set `strip_prefix` in that section to expose a subdirectory as the cell root.
++
+ For the full explanation and limitations, see
+ [External Cells](../users/advanced/external_cells.md).
+ 
+diff --git a/docs/users/advanced/external_cells.md b/docs/users/advanced/external_cells.md
+index 4d164d77d2101c8c3dbf96dadc5d633e1412f687..004ffc0488f07c41b6d6d6272c1e11b16aaf5cdf 100644
+--- a/docs/users/advanced/external_cells.md
++++ b/docs/users/advanced/external_cells.md
+@@ -44,8 +44,7 @@ configuration.
+ 
+ ## Origins
+ 
+-Buck2 currently supports three external cell origins: `bundled`, `git`, and
+-`disabled`.
++Buck2 supports `bundled`, `git`, `archive`, and `disabled` origins.
+ 
+ ### The `bundled` origin
+ 
+@@ -77,6 +76,43 @@ The `commit_hash` value must be a full commit hash, it cannot be eg a branch
+ name. It must be a sha1, unless `object_format = sha256` is set in the same
+ section.
+ 
++### The `archive` origin
++
++Use an archive cell when a dependency ships build files or Starlark rules in a
++release tarball. Buck2 fetches the archive on first access, so `load()` and
++`glob()` can read its contents during package loading.
++
++```ini
++[cells]
++  root = .
++  foo = vendor/foo
++
++[external_cells]
++  foo = archive
++
++[external_cell_foo]
++  url = https://example.org/foo-1.0.tar.gz
++  sha256 = <64 hexadecimal digits>
++  strip_prefix = foo-1.0
++```
++
++Set `sha256` to the digest of the downloaded bytes. Buck2 verifies it before
++extracting the archive. The URL must use HTTP or HTTPS. Buck2 accepts plain,
++gzip-compressed and zstd-compressed tar archives containing regular files and
++directories. Links, special files, absolute paths and parent components are
++rejected, including outside the selected subdirectory.
++
++The optional `strip_prefix` selects a directory inside the archive as the cell
++root. Use a normalized relative path such as `foo-1.0/rules`. Omit it to expose
++the entire archive. In the example, `foo//:defs.bzl` refers to
++`foo-1.0/defs.bzl`, and `expand-external-cell foo` copies the contents of
++`foo-1.0` to `vendor/foo`.
++
++Cells with the same digest share the extracted tree within a build output
++directory, even when they select different subdirectories. The digest is part
++of the source paths passed to actions. Publish independently updated source
++packages as separate archives to keep unrelated edits from changing those paths.
++
+ ### The `disabled` origin
+ 
+ The `disabled` origin indicates that the cell is a normal cell, not an external

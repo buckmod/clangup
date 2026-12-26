@@ -434,7 +434,7 @@ Exports are collected in dependency name order before project, preset, and CLI a
 
 ### Host tool commands (`clangup tool`)
 
-Accepts exact `<name>@<version>` selectors for `cmake`, `ninja`, and `cmk`. Supports `--format text` (default) or `--format json`:
+Accepts exact `<name>@<version>` selectors for `buck2`, `cmake`, `ninja`, and `cmk`. Supports `--format text` (default) or `--format json`:
 
 | Command | Behavior | JSON schema |
 | --- | --- | --- |

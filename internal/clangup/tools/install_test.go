@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"archive/tar"
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -12,12 +14,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
+	"github.com/zhscn/clangup/internal/platform"
 )
 
 func TestExactVersions(t *testing.T) {
 	t.Setenv("CLANGUP_TOOLS_DIR", filepath.Join(t.TempDir(), "uncreated"))
 	for _, test := range []struct{ name, version string }{
-		{"cmk", "0.9.0"}, {"ninja", "1.13.2"}, {"cmake", "4.5.2"}, {"cmake", "4.5.2-clangup.1"},
+		{"buck2", "2026-12-15-clangup.1"}, {"cmk", "0.9.0"}, {"ninja", "1.13.2"}, {"cmake", "4.5.2"}, {"cmake", "4.5.2-clangup.1"},
 	} {
 		if err := Validate(test.name, test.version); err != nil {
 			t.Fatal(err)
@@ -130,5 +135,63 @@ func TestUnmanagedDirectories(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "bin/ninja")); err != nil || string(data) != "fixture" {
 		t.Fatal("changed unmanaged directory")
+	}
+}
+
+func TestBuck2Release(t *testing.T) {
+	for _, bad := range []string{"2026-12-15", "2026-12-15-clangup.0", "2026-02-30-clangup.1", "1.0.0-clangup.1"} {
+		if Validate("buck2", bad) == nil {
+			t.Errorf("accepted invalid version %q", bad)
+		}
+	}
+	target := platform.HostTarget()
+	if target == "" {
+		t.Skip("unsupported host")
+	}
+	t.Setenv("CLANGUP_TOOLS_DIR", t.TempDir())
+	const version = "2026-12-15-clangup.1"
+	const prefix = "tools/buck2/" + version + "/"
+	key := prefix + "targets/" + target + "/buck2.tar.zst"
+	var buf bytes.Buffer
+	encoder, err := zstd.NewWriter(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tw := tar.NewWriter(encoder)
+	if err := tw.WriteHeader(&tar.Header{Name: "bin/buck2", Mode: 0755, Size: int64(len(version))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte(version)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := encoder.Close(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/" + prefix + "release.json":
+			fmt.Fprintf(w, `{"schema":"clangup.tool-release/v1","tool":"buck2","version":%q,
+              "artifacts":[{"target":%q,"artifact":{"key":%q,"size":%d,"sha256":"%x"}}]}`,
+				version, target, key, buf.Len(), sha256.Sum256(buf.Bytes()))
+		case "/" + key:
+			w.Write(buf.Bytes())
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("CLANGUP_TOOLS_BASE_URL", server.URL)
+	installed, err := Ensure("buck2", version, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(installed.Path); err != nil || string(data) != version {
+		t.Fatalf("unexpected executable %q: %v", data, err)
+	}
+	if all, err := List(); err != nil || len(all) != 1 || all[0] != *installed {
+		t.Fatalf("installed tools: %v, %v", all, err)
 	}
 }

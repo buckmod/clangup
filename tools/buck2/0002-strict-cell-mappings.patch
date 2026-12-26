@@ -1,0 +1,540 @@
+diff --git a/app/buck2_bxl/src/command.rs b/app/buck2_bxl/src/command.rs
+index e6c9f4ca9abe1290e7133d89089b806b4c4dbdf0..7312ac64d7b29edcd7ddbed4339db30f45347daa 100644
+--- a/app/buck2_bxl/src/command.rs
++++ b/app/buck2_bxl/src/command.rs
+@@ -204,7 +204,7 @@ impl BxlServerCommand {
+     ) -> buck2_error::Result<BxlCommandContext<'d>> {
+         let cwd = server_ctx.working_dir();
+         let cell_resolver = dice_ctx.ctx().get_cell_resolver().await?;
+-        let cell_alias_resolver = dice_ctx.ctx().get_cell_alias_resolver_for_dir(cwd).await?;
++        let cell_alias_resolver = dice_ctx.ctx().get_cell_alias_resolver_for_cli(cwd).await?;
+         let bxl_label = parse_bxl_label_from_cli(
+             cwd,
+             &self.req.bxl_label,
+@@ -238,8 +238,10 @@ impl BxlServerCommand {
+         dice_ctx: &DiceTransaction,
+     ) -> buck2_error::Result<BxlResolvedCliArgs> {
+         let cur_package = PackageLabel::from_cell_path(ctx.cell_resolver.get_cell_path(ctx.cwd))?;
+-        let cell_name = ctx.cell_resolver.find(ctx.cwd);
+-        let cell_alias_resolver = dice_ctx.ctx().get_cell_alias_resolver(cell_name).await?;
++        let cell_alias_resolver = dice_ctx
++            .ctx()
++            .get_cell_alias_resolver_for_cli(ctx.cwd)
++            .await?;
+ 
+         let target_alias_resolver = dice_ctx.ctx().target_alias_resolver().await?.dupe();
+ 
+@@ -518,8 +520,7 @@ pub(crate) async fn get_bxl_cli_args(
+     global_cfg_options: &GlobalCfgOptions,
+ ) -> buck2_error::Result<BxlResolvedCliArgs> {
+     let cur_package = PackageLabel::from_cell_path(cell_resolver.get_cell_path(&cwd))?;
+-    let cell_name = cell_resolver.find(&cwd);
+-    let cell_alias_resolver = ctx.ctx().get_cell_alias_resolver(cell_name).await?;
++    let cell_alias_resolver = ctx.ctx().get_cell_alias_resolver_for_cli(cwd).await?;
+ 
+     let target_alias_resolver = ctx.ctx().target_alias_resolver().await?.dupe();
+ 
+diff --git a/app/buck2_bxl/src/profile_command.rs b/app/buck2_bxl/src/profile_command.rs
+index ff25f64f5448484252bda96908ab1ff411756d4d..621e2617de5bd871db64094482b42d80dff2c8fb 100644
+--- a/app/buck2_bxl/src/profile_command.rs
++++ b/app/buck2_bxl/src/profile_command.rs
+@@ -85,7 +85,7 @@ impl ServerCommandTemplate for BxlProfileServerCommand {
+         let cwd = server_ctx.working_dir();
+ 
+         let cell_resolver = ctx.ctx().get_cell_resolver().await?;
+-        let cell_alias_resolver = ctx.ctx().get_cell_alias_resolver_for_dir(cwd).await?;
++        let cell_alias_resolver = ctx.ctx().get_cell_alias_resolver_for_cli(cwd).await?;
+         let bxl_label =
+             parse_bxl_label_from_cli(cwd, &opts.bxl_label, &cell_resolver, &cell_alias_resolver)?;
+ 
+diff --git a/app/buck2_cmd_audit_server/src/cell.rs b/app/buck2_cmd_audit_server/src/cell.rs
+index da1f5b52cba74ff7132fdf668a6b7d4a8dcb6704..437a5aa799c3618b31db86526f362fad803de056 100644
+--- a/app/buck2_cmd_audit_server/src/cell.rs
++++ b/app/buck2_cmd_audit_server/src/cell.rs
+@@ -81,11 +81,11 @@ pub(crate) async fn audit_cell(
+     fs: &ProjectRoot,
+ ) -> buck2_error::Result<BuckMutInsertionMap<String, AbsNormPathBuf>> {
+     let cells = ctx.get_cell_resolver().await?;
+-    let this_resolver = ctx.get_cell_alias_resolver_for_dir(cwd).await?;
+     let mappings: BuckMutInsertionMap<_, _> = {
+         if aliases_to_resolve.is_empty() {
+             if aliases {
+-                this_resolver
++                ctx.get_cell_alias_resolver_for_dir(cwd)
++                    .await?
+                     .mappings()
+                     .map(|(alias, cell_name)| {
+                         (
+@@ -112,6 +112,7 @@ pub(crate) async fn audit_cell(
+                     .collect()
+             }
+         } else {
++            let this_resolver = ctx.get_cell_alias_resolver_for_cli(cwd).await?;
+             aliases_to_resolve
+                 .iter()
+                 .map(|alias| {
+diff --git a/app/buck2_cmd_audit_server/src/config.rs b/app/buck2_cmd_audit_server/src/config.rs
+index e6ee95e9c0249b35ad15dc229b3d029ed24b812a..262f6b3dd252e72b60f0d3846f64152358b8157e 100644
+--- a/app/buck2_cmd_audit_server/src/config.rs
++++ b/app/buck2_cmd_audit_server/src/config.rs
+@@ -343,7 +343,7 @@ impl ServerAuditSubcommand for AuditConfigCommand {
+             .with_dice_ctx(|server_ctx, ctx| async move {
+                 let cwd = server_ctx.working_dir();
+                 let cell_resolver = ctx.ctx().get_cell_resolver().await?;
+-                let cell_alias_resolver = ctx.ctx().get_cell_alias_resolver_for_dir(cwd).await?;
++                let cell_alias_resolver = ctx.ctx().get_cell_alias_resolver_for_cli(cwd).await?;
+ 
+                 let stdout = stdout.as_writer();
+                 let mut renderer: Box<dyn CellConfigRenderer + Send> = match self.output_format() {
+diff --git a/app/buck2_cmd_audit_server/src/package_values.rs b/app/buck2_cmd_audit_server/src/package_values.rs
+index bb8b5cd21fec077b957e2bc7a57c919a4ebfa17d..dcfda005454f0e9354c0f89566950bf83f5d8212 100644
+--- a/app/buck2_cmd_audit_server/src/package_values.rs
++++ b/app/buck2_cmd_audit_server/src/package_values.rs
+@@ -42,7 +42,7 @@ impl ServerAuditSubcommand for PackageValuesCommand {
+             .with_dice_ctx(|server_ctx, dice_ctx| async move {
+                 let cell_alias_resolver = dice_ctx
+                     .ctx()
+-                    .get_cell_alias_resolver_for_dir(server_ctx.working_dir())
++                    .get_cell_alias_resolver_for_cli(server_ctx.working_dir())
+                     .await?;
+ 
+                 let packages = self
+diff --git a/app/buck2_cmd_audit_server/src/starlark/module.rs b/app/buck2_cmd_audit_server/src/starlark/module.rs
+index a406970098030091b84f1b7d3942690295b4d41f..4a369933e46e71ca11b9b19c80f209368accaa6b 100644
+--- a/app/buck2_cmd_audit_server/src/starlark/module.rs
++++ b/app/buck2_cmd_audit_server/src/starlark/module.rs
+@@ -36,7 +36,7 @@ pub(crate) async fn server_execute(
+             let current_cell_path = cell_resolver.get_cell_path(cwd);
+             let cell_alias_resolver = dice_ctx
+                 .ctx()
+-                .get_cell_alias_resolver(current_cell_path.cell())
++                .get_cell_alias_resolver_for_cli(cwd)
+                 .await?;
+ 
+             let path = parse_import_with_config(
+diff --git a/app/buck2_cmd_audit_server/src/starlark/package_deps.rs b/app/buck2_cmd_audit_server/src/starlark/package_deps.rs
+index af8b739b5b5630f5bfeb97c1c90ba87d368cf130..925ef3f36b5faa95fe13056bc6b8658cbfb7556f 100644
+--- a/app/buck2_cmd_audit_server/src/starlark/package_deps.rs
++++ b/app/buck2_cmd_audit_server/src/starlark/package_deps.rs
+@@ -32,12 +32,10 @@ pub(crate) async fn server_execute(
+ ) -> buck2_error::Result<()> {
+     server_ctx
+         .with_dice_ctx(|server_ctx, dice_ctx| async move {
+-            let cell_resolver = dice_ctx.ctx().get_cell_resolver().await?;
+             let cwd = server_ctx.working_dir();
+-            let current_cell_path = cell_resolver.get_cell_path(cwd);
+             let cell_alias_resolver = dice_ctx
+                 .ctx()
+-                .get_cell_alias_resolver(current_cell_path.cell())
++                .get_cell_alias_resolver_for_cli(cwd)
+                 .await?;
+ 
+             let package = parse_package(&command.package, &cell_alias_resolver)?;
+diff --git a/app/buck2_common/src/dice/cells.rs b/app/buck2_common/src/dice/cells.rs
+index 421b341f04a806325259d51e89f9aa7ffea64a19..ef3a94319678e605b01c129528203f40f1ad97a0 100644
+--- a/app/buck2_common/src/dice/cells.rs
++++ b/app/buck2_common/src/dice/cells.rs
+@@ -32,6 +32,7 @@ use dupe::ResultDupedErrExt;
+ use pagable::Pagable;
+ use pagable::pagable_typetag;
+ 
++use crate::legacy_configs::cells::AliasScope;
+ use crate::legacy_configs::cells::BuckConfigBasedCells;
+ use crate::legacy_configs::dice::HasLegacyConfigs;
+ 
+@@ -50,6 +51,12 @@ pub trait HasCellResolver<'d> {
+         &mut self,
+         dir: &ProjectRelativePath,
+     ) -> buck2_error::Result<&'d CellAliasResolver>;
++
++    /// Resolve user-supplied command arguments, including canonical transitive labels.
++    async fn get_cell_alias_resolver_for_cli(
++        &mut self,
++        dir: &ProjectRelativePath,
++    ) -> buck2_error::Result<&'d CellAliasResolver>;
+ }
+ 
+ pub trait SetCellResolver {
+@@ -102,7 +109,7 @@ impl<'d> HasCellResolver<'d> for DiceComputations<'d> {
+         &mut self,
+         cell: CellName,
+     ) -> buck2_error::Result<&'d CellAliasResolver> {
+-        self.compute(&CellAliasResolverKey(cell))
++        self.compute(&CellAliasResolverKey(cell, AliasScope::Build))
+             .await?
+             .as_ref()
+             .duped_err()
+@@ -115,13 +122,25 @@ impl<'d> HasCellResolver<'d> for DiceComputations<'d> {
+         let cell = self.get_cell_resolver().await?.find(dir);
+         self.get_cell_alias_resolver(cell).await
+     }
++
++    async fn get_cell_alias_resolver_for_cli(
++        &mut self,
++        dir: &ProjectRelativePath,
++    ) -> buck2_error::Result<&'d CellAliasResolver> {
++        let cell = self.get_cell_resolver().await?.find(dir);
++        self.compute(&CellAliasResolverKey(cell, AliasScope::CommandLine))
++            .await?
++            .as_ref()
++            .duped_err()
++    }
+ }
+ 
+ /// A cell's alias resolver, built within DICE from the alias sections of its buckconfig. Any
+ /// computation that resolves a cell alias depends on it.
+ #[derive(Clone, Dupe, Display, Debug, Eq, Hash, PartialEq, Allocative, Pagable)]
+ #[pagable_typetag(dice::DiceKeyDyn)]
+-struct CellAliasResolverKey(CellName);
++#[display("{:?}", self)]
++struct CellAliasResolverKey(CellName, AliasScope);
+ 
+ #[async_trait]
+ impl Key for CellAliasResolverKey {
+@@ -133,6 +152,12 @@ impl Key for CellAliasResolverKey {
+         _cancellations: &CancellationContext,
+     ) -> Self::Value {
+         let resolver = ctx.get_cell_resolver().await?;
++        let root = ctx.get_legacy_root_config_on_dice().await?;
++        if let Some(aliases) =
++            BuckConfigBasedCells::configured_aliases(resolver, self.0, root.view(ctx), self.1)?
++        {
++            return Ok(aliases);
++        }
+         let root_aliases = resolver.root_cell_cell_alias_resolver();
+         let config = ctx.get_legacy_config_for_cell(self.0).await?;
+         // Cell alias resolvers that are parsed within dice differ from those outside of dice in
+diff --git a/app/buck2_common/src/legacy_configs/cells.rs b/app/buck2_common/src/legacy_configs/cells.rs
+index 655ce9bd026b01a30ce1b99cd91bf6205188f1f5..0e34bce4fb384c4a74a3888d1783c63c969d2209 100644
+--- a/app/buck2_common/src/legacy_configs/cells.rs
++++ b/app/buck2_common/src/legacy_configs/cells.rs
+@@ -56,6 +56,7 @@ use crate::legacy_configs::path::DEFAULT_PROJECT_CONFIG_SOURCES;
+ use crate::legacy_configs::path::DOT_BUCKCONFIG_LOCAL;
+ use crate::legacy_configs::path::ExternalConfigSource;
+ use crate::legacy_configs::path::ProjectConfigSource;
++use crate::legacy_configs::view::LegacyBuckConfigView;
+ 
+ /// Buckconfigs can partially be loaded from within dice. However, some parts of what makes up the
+ /// buckconfig comes from outside the buildgraph, and this type represents those parts.
+@@ -248,11 +249,18 @@ impl ExternalBuckconfigData {
+     }
+ }
+ 
++#[derive(Clone, Copy, Debug, Dupe, Eq, Hash, PartialEq, Allocative, Pagable)]
++pub(crate) enum AliasScope {
++    Build,
++    CommandLine,
++}
++
+ /// The cells of the project and the root cell's config, as read from `.buckconfig`s.
+ ///
+ /// Cells are defined by the `[cells]` section of the root cell's config alone; the same section
+ /// in any other cell's config is ignored. Cell aliases come from `[cell_aliases]`, where the root
+-/// cell's aliases apply in every cell and each cell may add its own.
++/// cell's aliases apply by default. A root `[cell_mappings]` entry replaces
++/// both inherited and local aliases for one cell.
+ pub struct BuckConfigBasedCells {
+     pub cell_resolver: CellResolver,
+     pub root_config: LegacyBuckConfig,
+@@ -286,6 +294,14 @@ impl BuckConfigBasedCells {
+         cwd: &ProjectRelativePath,
+     ) -> buck2_error::Result<CellAliasResolver> {
+         let cell_name = self.cell_resolver.find(cwd);
++        if let Some(aliases) = Self::configured_aliases(
++            &self.cell_resolver,
++            cell_name,
++            &self.root_config,
++            AliasScope::CommandLine,
++        )? {
++            return Ok(aliases);
++        }
+         let cell_path = self.cell_resolver.get(cell_name)?.path();
+ 
+         let follow_includes = false;
+@@ -466,6 +482,82 @@ impl BuckConfigBasedCells {
+         })
+     }
+ 
++    /// Reading only the caller's row lets DICE reuse unrelated alias resolvers.
++    pub(crate) fn configured_aliases(
++        cells: &CellResolver,
++        current: CellName,
++        mut root: impl LegacyBuckConfigView,
++        scope: AliasScope,
++    ) -> buck2_error::Result<Option<CellAliasResolver>> {
++        let row = root.get(BuckconfigKeyRef {
++            section: "cell_mappings",
++            property: current.as_str(),
++        })?;
++        let spec = match row.as_deref() {
++            Some(spec) => spec,
++            None => {
++                let strict = root.parse::<bool>(BuckconfigKeyRef {
++                    section: "buck2",
++                    property: "strict_cell_mappings",
++                })?;
++                if !strict.unwrap_or(false) {
++                    return Ok(None);
++                }
++                ""
++            }
++        };
++        let local = Self::mapped_aliases(cells, current, spec)?;
++        if scope == AliasScope::Build {
++            return Ok(Some(local));
++        }
++        // A label printed by a query must round-trip on the command line.
++        let mut aliases: buck2_hash::IntentionallyStdHashMap<_, _> = local
++            .mappings()
++            .map(|(alias, name)| (alias.clone(), name))
++            .collect();
++        for (name, _) in cells.cells() {
++            aliases.insert(NonEmptyCellAlias::new(name.as_str().to_owned())?, name);
++        }
++        Ok(Some(CellAliasResolver::new(current, aliases)?))
++    }
++
++    /// A list of canonical cell names or `alias=canonical` pairs. Destinations
++    /// refer to the global cell table so entries are independent of order.
++    fn mapped_aliases(
++        cells: &CellResolver,
++        current: CellName,
++        spec: &str,
++    ) -> buck2_error::Result<CellAliasResolver> {
++        let mut aliases = buck2_hash::IntentionallyStdHashMap::new();
++        if !spec.trim().is_empty() {
++            for item in spec.split(',').map(str::trim) {
++                let (key, value) = item.split_once('=').unwrap_or((item, item));
++                let key = key.trim();
++                if key
++                    .chars()
++                    .any(|c| c.is_whitespace() || matches!(c, '/' | ':' | '@'))
++                {
++                    return Err(buck2_error::buck2_error!(
++                        buck2_error::ErrorTag::Input,
++                        "Invalid alias `{key}` in [cell_mappings] for cell `{current}`"
++                    ));
++                }
++                let alias = NonEmptyCellAlias::new(key.to_owned())?;
++                let target = CellName::unchecked_new(value.trim())?;
++                cells.get(target).with_buck_error_context(|| {
++                    format!("Invalid mapping `{item}` for cell `{current}`")
++                })?;
++                if aliases.insert(alias, target).is_some() {
++                    return Err(buck2_error::buck2_error!(
++                        buck2_error::ErrorTag::Input,
++                        "Duplicate alias `{key}` in [cell_mappings] for cell `{current}`"
++                    ));
++                }
++            }
++        }
++        CellAliasResolver::new(current, aliases)
++    }
++
+     pub(crate) fn get_cell_aliases_from_config(
+         config: &LegacyBuckConfig,
+     ) -> buck2_error::Result<impl Iterator<Item = (NonEmptyCellAlias, NonEmptyCellAlias)> + use<>>
+@@ -825,6 +917,90 @@ mod tests {
+         Ok(())
+     }
+ 
++    #[tokio::test]
++    async fn test_per_cell_mapping() -> buck2_error::Result<()> {
++        let mut ops = TestConfigParserFileOps::new(&[
++            (
++                ".buckconfig",
++                indoc!(
++                    r#"
++                        [cells]
++                            root = .
++                            a = a
++                            b = b
++                            lib = lib
++                            legacy = legacy
++                        [cell_mappings]
++                            root = a, b
++                            a = base=lib
++                            b = base=a
++                            lib =
++                    "#
++                ),
++            ),
++            ("a/.buckconfig", "[cell_aliases]\nsibling = b\n"),
++        ])?;
++        let config = BuckConfigBasedCells::testing_parse_with_file_ops(&mut ops, &[]).await?;
++        let cells = &config.cell_resolver;
++        let build = |name| {
++            BuckConfigBasedCells::configured_aliases(
++                cells,
++                CellName::testing_new(name),
++                &config.root_config,
++                super::AliasScope::Build,
++            )
++        };
++        for (name, expected) in [("a", "lib"), ("b", "a")] {
++            let cell = CellName::testing_new(name);
++            let aliases = build(name)?.unwrap();
++            assert_eq!(aliases.resolve("")?, cell);
++            assert_eq!(aliases.resolve(name)?, cell);
++            assert_eq!(aliases.resolve("base")?.as_str(), expected);
++            assert!(aliases.resolve(expected).is_err());
++            assert!(aliases.resolve("sibling").is_err());
++            let cli = config
++                .get_cell_alias_resolver_for_cwd_fast_with_file_ops(
++                    &mut ops,
++                    cells.get(cell)?.path().as_project_relative_path(),
++                )
++                .await?;
++            assert_eq!(cli.resolve("base")?.as_str(), expected);
++            assert_eq!(cli.resolve("lib")?.as_str(), "lib");
++        }
++        assert!(build("lib")?.unwrap().resolve("a").is_err());
++        assert!(build("root")?.unwrap().resolve("lib").is_err());
++        assert!(build("root")?.unwrap().resolve("b").is_ok());
++        assert!(build("legacy")?.is_none());
++        for spec in ["x=a,x=b", "x=unknown", "lib=a", "a,", "=lib", "a/b=lib"] {
++            assert!(
++                BuckConfigBasedCells::mapped_aliases(cells, CellName::testing_new("lib"), spec)
++                    .is_err(),
++                "expected invalid mapping: {spec}"
++            );
++        }
++        Ok(())
++    }
++
++    #[tokio::test]
++    async fn test_strict_cell_without_mapping() -> buck2_error::Result<()> {
++        let mut ops = TestConfigParserFileOps::new(&[(
++            ".buckconfig",
++            "[cells]\nroot = .\na = a\nb = b\n[buck2]\nstrict_cell_mappings = true\n",
++        )])?;
++        let config = BuckConfigBasedCells::testing_parse_with_file_ops(&mut ops, &[]).await?;
++        let aliases = BuckConfigBasedCells::configured_aliases(
++            &config.cell_resolver,
++            CellName::testing_new("a"),
++            &config.root_config,
++            super::AliasScope::Build,
++        )?
++        .unwrap();
++        assert_eq!(aliases.resolve("")?.as_str(), "a");
++        assert!(aliases.resolve("b").is_err());
++        assert!(aliases.resolve("root").is_err());
++        Ok(())
++    }
++
+     #[tokio::test]
+     async fn test_absolute_cell_path() -> buck2_error::Result<()> {
+         let mut file_ops = TestConfigParserFileOps::new(&[(
+diff --git a/app/buck2_common/src/pattern/parse_from_cli.rs b/app/buck2_common/src/pattern/parse_from_cli.rs
+index c9c2f2d66272ab8a2f49432ca271111a148fde3a..37cd797fc113593807a350154eeb7e371dece1cc 100644
+--- a/app/buck2_common/src/pattern/parse_from_cli.rs
++++ b/app/buck2_common/src/pattern/parse_from_cli.rs
+@@ -38,11 +38,10 @@ impl<'d> PatternParser<'d> {
+     ) -> buck2_error::Result<Self> {
+         let cell_resolver = ctx.get_cell_resolver().await?;
+ 
++        let cell_alias_resolver = ctx.get_cell_alias_resolver_for_cli(cwd).await?;
+         let cwd = cell_resolver.get_cell_path(&cwd);
+-        let cell_name = cwd.cell();
+ 
+         let target_alias_resolver = ctx.target_alias_resolver().await?;
+-        let cell_alias_resolver = ctx.get_cell_alias_resolver(cell_name).await?;
+ 
+         Ok(Self {
+             cell_resolver,
+diff --git a/app/buck2_query_impls/src/dice.rs b/app/buck2_query_impls/src/dice.rs
+index cc40d5801c51a08b47386606247a7fc39a91f432..7c1646e2fefbea1811f28ed2cbde89ce85b3331c 100644
+--- a/app/buck2_query_impls/src/dice.rs
++++ b/app/buck2_query_impls/src/dice.rs
+@@ -404,7 +404,7 @@ pub(crate) async fn get_dice_query_delegate<'a, 'c: 'a, 'd>(
+     let cell_resolver = ctx.get().get_cell_resolver().await?.dupe();
+     let cell_alias_resolver = ctx
+         .get()
+-        .get_cell_alias_resolver_for_dir(working_dir)
++        .get_cell_alias_resolver_for_cli(working_dir)
+         .await?
+         .dupe();
+     let target_alias_resolver = ctx.get().target_alias_resolver().await?.dupe();
+diff --git a/app/buck2_server_commands/src/expand_external_cells.rs b/app/buck2_server_commands/src/expand_external_cells.rs
+index 60e91d619fc93e458a94dce2f95e15674764c2cc..51dec9d1851b4bcc0e8d0065ab2616ef4c4be3f2 100644
+--- a/app/buck2_server_commands/src/expand_external_cells.rs
++++ b/app/buck2_server_commands/src/expand_external_cells.rs
+@@ -63,7 +63,7 @@ impl ServerCommandTemplate for ExpandExternalCellsServerCommand {
+         let cell_resolver = ctx.ctx().get_cell_resolver().await?;
+         let cell_alias_resolver = ctx
+             .ctx()
+-            .get_cell_alias_resolver_for_dir(server_ctx.working_dir())
++            .get_cell_alias_resolver_for_cli(server_ctx.working_dir())
+             .await?;
+ 
+         let cell_aliases: Vec<String> = match &self.req {
+diff --git a/app/buck2_server_ctx/src/global_cfg_options.rs b/app/buck2_server_ctx/src/global_cfg_options.rs
+index 4d18497738a6700fdbeb9b5886b18679fb143fa4..1b9b00cdd41eb9ce516c1af9e15b36c31111948b 100644
+--- a/app/buck2_server_ctx/src/global_cfg_options.rs
++++ b/app/buck2_server_ctx/src/global_cfg_options.rs
+@@ -27,7 +27,7 @@ pub async fn global_cfg_options_from_client_context(
+     let cell_resolver: &CellResolver = dice_ctx.get_cell_resolver().await?;
+     let working_dir: &ProjectRelativePath = server_ctx.working_dir();
+     let cwd = cell_resolver.get_cell_path(working_dir);
+-    let cell_alias_resolver = dice_ctx.get_cell_alias_resolver(cwd.cell()).await?;
++    let cell_alias_resolver = dice_ctx.get_cell_alias_resolver_for_cli(working_dir).await?;
+     let target_platform = &target_cfg.target_platform;
+     let target_platform_label = if !target_platform.is_empty() {
+         Some(
+diff --git a/docs/concepts/buckconfig.md b/docs/concepts/buckconfig.md
+index bc88dbe04e6dec94a8b6a91b690f952740b7116c..ce1a80cbcf496e360ddc750ec7a8eeb6090492a5 100644
+--- a/docs/concepts/buckconfig.md
++++ b/docs/concepts/buckconfig.md
+@@ -414,7 +414,7 @@ this section.
+ 
+ Defines additional names for cells, so that `app//foo:bar` below refers to
+ the same cell as `root//foo:bar`. The target of an alias is a name from
+-`[cells]`. The root cell's aliases are available in every cell; another cell's
++`[cells]`. By default the root aliases are available in every cell. Another cell's
+ `[cell_aliases]` add to them, and override them, for the build files in that
+ cell.
+ 
+@@ -426,6 +426,43 @@ cell.
+ `[repository_aliases]` is additionally supported as a deprecated alternative
+ name for this section.
+ 
++## [cell_mappings]
++
++Use this section in the root configuration to give each cell a private set of
++names for labels and Starlark imports. Each key is a canonical cell name from
++`[cells]`. A value lists the cells that the caller can name directly.
++
++```ini
++[buck2]
++    strict_cell_mappings = true
++
++[cell_mappings]
++    root = client,prelude,toolchains
++    client = codec=codec_v2
++    codec_v2 =
++    prelude = toolchains,config=prelude
++```
++
++In this example `client` can use `codec//:lib` and
++`load("@codec//:defs.bzl", "rule_name")`. It cannot name `codec_v2` directly.
++The root can use `client` and cannot directly use its codec. Every cell can
++refer to itself as `//` or by its canonical name. Each alias points directly
++to a canonical cell. Duplicate aliases and attempts to rename the current
++cell to point elsewhere are errors.
++
++An explicit row replaces inherited aliases and the cell's own
++`[cell_aliases]`. An empty row grants only self access. With
++`[buck2] strict_cell_mappings = true`, cells with no row also get only self
++access. Otherwise a missing row uses the default alias rules. Include the
++names needed by your Prelude, toolchain definitions and other shared rules.
++
++Use `buck2 audit cell --aliases` to inspect the build aliases for the current
++cell. Command-line target patterns also accept all canonical names so you
++can build or inspect a transitive dependency directly. On the command line
++a canonical name takes precedence over a conflicting local alias. This
++resolution applies to command arguments only. The requested target's build
++file and imports keep their own mappings. Target visibility still applies.
++
+ ## [external_cells]
+ 
+ Declares cells whose contents Buck2 fetches instead of reading them from the
