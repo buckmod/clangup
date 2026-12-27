@@ -28,6 +28,10 @@ class ReleaseTest(unittest.TestCase):
                 runtime = catalog.resolve("libcxx", target)
                 self.assertEqual(catalog.selector(runtime["release"]), "libcxx@22.1.8-1")
                 self.assertEqual(runtime["sdk"]["compiler_version"], "22.1.8")
+                self.assertEqual(
+                    runtime["sdk"].get("hermetic_static_library", False),
+                    target == "arm64-apple-darwin",
+                )
                 self.assertEqual(runtime["source"]["llvm"], upstream["sha256"])
                 self.assertEqual(runtime["source"]["patches"], [])
                 if target != "source":
@@ -143,10 +147,11 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(src["sdk"]["role"], "runtime_source")
         self.assertEqual(src["sdk"]["compiler_version"], binary["sdk"]["compiler_version"])
         self.assertEqual(catalog.resolve("clang", "arm64-apple-darwin")["sdk"]["role"], "compiler")
-        self.assertEqual(
-            catalog.resolve("libcxx", "arm64-apple-darwin")["sdk"]["linkages"],
-            ["static"],
-        )
+        mac = catalog.resolve("libcxx", "arm64-apple-darwin")
+        self.assertEqual(mac["release"], binary["release"])
+        self.assertEqual(mac["sdk"]["linkages"], ["static"])
+        self.assertIs(mac["sdk"]["hermetic_static_library"], True)
+        self.assertNotIn("hermetic_static_library", src["sdk"])
         self.assertEqual(src["source"]["llvm"], binary["source"]["llvm"])
         self.assertNotIn("sysroot", src["source"])
         self.assertEqual(src["runtime_requirements"]["triple"], "source")

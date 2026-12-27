@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/buckmod/clangup/internal/abi"
@@ -101,12 +102,27 @@ func TestDarwinLibcxxLinkage(t *testing.T) {
 	v := Configuration{
 		Target:  "arm64-apple-darwin",
 		Linkage: "static",
-		Runtime: &ResolveResult{Install: &InstallResult{Prefix: "/runtime"}},
+		Runtime: &ResolveResult{
+			Component: "libcxx", Version: "23.1.8", Release: 1,
+			Install: &InstallResult{Prefix: "/runtime"},
+		},
 	}
-	v.libcxxFlags()
-	for _, flag := range []string{"-nostdlib++", "-Wl,-hidden-lc++", "-lc++abi"} {
-		if !slices.Contains(v.LinkFlags, flag) || slices.Contains(v.CLinkFlags, flag) ||
-			slices.Contains(v.CompileFlags, flag) || slices.Contains(v.CCompileFlags, flag) {
+	for _, sdk := range []*toolchain.SDKContract{nil, {Role: "runtime"}} {
+		v.Runtime.SDK = sdk
+		if err := v.configureLibcxx(); err == nil || !strings.Contains(err.Error(), "libcxx@23.1.8-1") {
+			t.Fatalf("expected a runtime update diagnostic, got %v", err)
+		}
+	}
+	v.Runtime.SDK = &toolchain.SDKContract{Role: "runtime", HermeticStaticLibrary: true}
+	if err := v.configureLibcxx(); err != nil {
+		t.Fatal(err)
+	}
+	common := []string{"--target=arm64-apple-darwin", "-B/runtime/lib", "-L/runtime/lib"}
+	if !slices.Equal(v.CLinkFlags, common) || !slices.Equal(v.LinkFlags, append(common, "-stdlib=libc++", "-lc++abi")) {
+		t.Fatalf("unexpected Darwin link flags: C %v, C++ %v", v.CLinkFlags, v.LinkFlags)
+	}
+	for _, flag := range []string{"-stdlib=libc++", "-lc++abi"} {
+		if slices.Contains(v.CompileFlags, flag) || slices.Contains(v.CCompileFlags, flag) {
 			t.Errorf("expected %s only on C++ links: %+v", flag, v)
 		}
 	}

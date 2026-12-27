@@ -245,6 +245,7 @@ def sdk_spec(component: str, triple: str, pins: dict) -> dict:
             files.append("sdk/prepare-linux.sh")
     elif binary:
         requirements.update(os="macos", arch="aarch64", min_macos_version=CLANG_MACOS_MIN)
+        sdk["hermetic_static_library"] = True
     if component in ("libcxx", "musl"):
         llvm = upstream("clang", pins)
         os_name = "macos" if triple.endswith("-darwin") else "linux"
