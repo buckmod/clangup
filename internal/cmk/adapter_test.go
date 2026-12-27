@@ -104,6 +104,48 @@ func TestClangAdapterAndScanner(t *testing.T) {
 	}
 }
 
+func TestCMakeIPOArchiveTools(t *testing.T) {
+	for _, tt := range []struct {
+		compiler, target, prefix string
+		pinArchiveTools          bool
+	}{
+		{"clang", "x86_64-unknown-linux-gnu", "llvm-", true},
+		{"clang", "aarch64-unknown-linux-musl", "llvm-", true},
+		{"clang", "arm64-apple-darwin", "llvm-", false},
+		{"gcc", "x86_64-unknown-linux-gnu", "gcc-", false},
+	} {
+		t.Run(tt.compiler+"/"+tt.target, func(t *testing.T) {
+			dir := t.TempDir()
+			tc := Toolchain{CC: "cc", CXX: "c++", Tools: map[string]string{
+				"ar": tt.prefix + "ar", "ranlib": tt.prefix + "ranlib", "nm": tt.prefix + "nm",
+			}}
+			v := &clangup.Configuration{Compiler: &clangup.ResolveResult{Component: tt.compiler}, Target: tt.target}
+			if err := tc.writeCMakeToolchain(dir, v); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "toolchain.cmake"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, name := range map[string]string{
+				"CMAKE_C_COMPILER_AR":       "llvm-ar",
+				"CMAKE_CXX_COMPILER_AR":     "llvm-ar",
+				"CMAKE_C_COMPILER_RANLIB":   "llvm-ranlib",
+				"CMAKE_CXX_COMPILER_RANLIB": "llvm-ranlib",
+			} {
+				if tt.pinArchiveTools {
+					want := `set(` + key + ` "${CMAKE_CURRENT_LIST_DIR}/bin/` + name + `")`
+					if !strings.Contains(string(data), want) {
+						t.Errorf("missing %s", want)
+					}
+				} else if strings.Contains(string(data), key) {
+					t.Errorf("unexpected override of %s", key)
+				}
+			}
+		})
+	}
+}
+
 func TestSysrootPackageSearch(t *testing.T) {
 	root := t.TempDir()
 	tc := &Toolchain{Config: &clangup.Configuration{Sysroot: &clangup.ResolveResult{Install: &clangup.InstallResult{Prefix: root}}}}

@@ -53,6 +53,10 @@ prefix=$(cmk toolchain clang --runtime libcxx)
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$prefix/toolchain.cmake"
 ```
 
+For Linux Clang targets, the generated toolchain file selects the bundled
+`llvm-ar` and `llvm-ranlib` for both regular archives and C/C++ interprocedural
+optimization (IPO). The project decides which targets enable IPO.
+
 For a cmk project, use `cmk new hello --toolchain clang --runtime libcxx` or set the configuration in `cmk.yaml`. cmk resolves the components, records their exact versions and digests in `cmk.lock` and passes the configured compilers to recipes.
 
 ### Updating a project toolchain

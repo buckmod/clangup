@@ -60,7 +60,7 @@ func driverArgs(compile, link []string) []string {
 // the adapter directory while preserving the portable configuration ID.
 func (tc *Toolchain) adapt(v *clangup.Configuration, create bool) error {
 	h := sha256.New()
-	fmt.Fprintf(h, "cmk-driver/v2\x00%s\x00%s\x00%s\x00%s", v.ID, tc.Root, v.CC, v.CXX)
+	fmt.Fprintf(h, "cmk-driver/v3\x00%s\x00%s\x00%s\x00%s", v.ID, tc.Root, v.CC, v.CXX)
 	for _, r := range []*clangup.ResolveResult{v.Runtime, v.Sysroot} {
 		if r != nil {
 			fmt.Fprintf(h, "\x00%s", r.Install.Prefix)
@@ -184,14 +184,24 @@ func (tc *Toolchain) writeDrivers(dir string, v *clangup.Configuration) error {
 func (tc *Toolchain) writeCMakeToolchain(dir string, v *clangup.Configuration) error {
 	var b strings.Builder
 	tool := func(key, path string) {
-		fmt.Fprintf(&b, "set(%s \"${CMAKE_CURRENT_LIST_DIR}/bin/%s\")\n", key, filepath.Base(path))
+		if path != "" {
+			fmt.Fprintf(&b, "set(%s \"${CMAKE_CURRENT_LIST_DIR}/bin/%s\")\n", key, filepath.Base(path))
+		}
 	}
 	tool("CMAKE_C_COMPILER", tc.CC)
 	tool("CMAKE_CXX_COMPILER", tc.CXX)
 	tool("CMAKE_ASM_COMPILER", tc.CC)
-	for _, name := range []string{"ar", "ranlib", "nm"} {
-		if path := tc.Tools[name]; path != "" && strings.Contains(v.Target, "-linux-") {
-			tool("CMAKE_"+strings.ToUpper(name), path)
+	if strings.Contains(v.Target, "-linux-") {
+		tool("CMAKE_AR", tc.Tools["ar"])
+		tool("CMAKE_RANLIB", tc.Tools["ranlib"])
+		tool("CMAKE_NM", tc.Tools["nm"])
+		// For IPO, CMake would look for LLVM archive tools with the
+		// driver's target prefix. Clang ships unprefixed tools.
+		if v.Compiler.Component == "clang" {
+			for _, lang := range []string{"C", "CXX"} {
+				tool("CMAKE_"+lang+"_COMPILER_AR", tc.Tools["ar"])
+				tool("CMAKE_"+lang+"_COMPILER_RANLIB", tc.Tools["ranlib"])
+			}
 		}
 	}
 	if path := tc.Tools["clang-scan-deps"]; path != "" {
