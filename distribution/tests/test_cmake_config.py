@@ -146,6 +146,12 @@ class CMakeConfigTest(unittest.TestCase):
                 omp = self.linux_sdk("openmp", shared=shared)
                 self.assertEqual(omp["LIBOMP_ENABLE_SHARED"], shared)
 
+    def test_openmp_install_uses_the_subdirectory_target_available_in_llvm_22(self):
+        for platform in ("linux", "macos"):
+            with self.subTest(platform=platform):
+                script = ROOT.parent / "sdk" / f"build-{platform}.sh"
+                self.assertIn("openmp/install", script.read_text(encoding="utf-8").split())
+
     def test_macos_runtime_keeps_libcxx_private_and_uses_system_abi(self):
         cache = self.probe("../sdk/macos", CLANGUP_PREFIX="/host", CLANGUP_RUNTIME="/runtime")
         self.assertEqual(cache["LIBCXX_ENABLE_STATIC"], "ON")

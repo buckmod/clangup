@@ -10,4 +10,4 @@ args=(
 )
 printf '%s\n' "${args[@]}" >"$(dirname "$build")/cmake-arguments.libcxx.txt"
 "${args[@]}"
-ninja -C "$build" -j "${CLANGUP_JOBS:?}" install-cxx install-openmp
+ninja -C "$build" -j "${CLANGUP_JOBS:?}" install-cxx openmp/install

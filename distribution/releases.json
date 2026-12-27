@@ -23,7 +23,12 @@
       "patches": {
         "common": ["clang-22-coroutine-unused-parameter.patch"]
       },
-      "runtime_patches": {}
+      "runtime_patches": {
+        "linux": [
+          "compiler-rt-22-gwp-asan-execinfo.patch",
+          "compiler-rt-22-musl-rlimit64.patch"
+        ]
+      }
     }
   },
   "llvm": {

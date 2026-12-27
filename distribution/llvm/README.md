@@ -26,7 +26,18 @@ including source download and assembly.
 Clang 22.1.8 includes the [coroutine parameter diagnostic fix](https://github.com/llvm/llvm-project/commit/01fec9890ad8a4980beb8ec1945320e126ddbdcd).
 The final build checks the formatter version and runs the upstream
 `-Wunused-parameter` regression test. Compiler and runtime module probes
-apply to LLVM 23 and newer. Pin both components to use the 22 release.
+apply to LLVM 23 and newer.
+
+The LLVM 22 Linux runtime and its source package carry two compiler-rt fixes
+for musl. [GWP-ASan](https://github.com/llvm/llvm-project/commit/252ad2052409a33eff59a149053ec90f7fae03df)
+keeps guard allocation available when `execinfo.h` is missing and disables
+the optional libc backtrace callbacks. [MSan](https://github.com/llvm/llvm-project/commit/89d57d03bfa0369fdc5d6825085291f3eb604ea8)
+uses the size of `struct rlimit` for musl's `rlimit64` alias.
+Linux and macOS use CMake's `openmp/install` target to install just the
+OpenMP subtree. LLVM provides the separate `install-openmp` target from
+version 23 onward.
+
+Pin both components to use the 22 release.
 
 ```sh
 clangup config clang@22.1.8-1 --runtime libcxx@22.1.8-1
