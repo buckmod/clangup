@@ -13,6 +13,25 @@ shared libraries and the static runtimes for BOLT and compiler-rt.
 
 The separate `libcxx` workflow builds target libraries with the published compiler. `clangup config` resolves the compiler arguments for the libraries, headers and [standard module manifest](../../docs/internals/linux-libcxx-module-manifest.md).
 
+## Maintenance releases
+
+The [Clang workflow](../../.github/workflows/clang-component.yml) selects the
+default LLVM release from [releases.json](../releases.json). To publish a
+maintenance release, set `llvm_version` to a version in `llvm_maintenance`.
+Select `publish_libcxx` to dispatch the [runtime workflow](../../.github/workflows/libcxx-component.yml)
+after Clang publishes. It receives the version from the published manifest.
+For local builds, set `CLANGUP_LLVM_VERSION` for every distribution command,
+including source download and assembly.
+
+Clang 22.1.8 includes the [coroutine parameter diagnostic fix](https://github.com/llvm/llvm-project/commit/01fec9890ad8a4980beb8ec1945320e126ddbdcd).
+The final build checks the formatter version and runs the upstream
+`-Wunused-parameter` regression test. Compiler and runtime module probes
+apply to LLVM 23 and newer. Pin both components to use the 22 release.
+
+```sh
+clangup config clang@22.1.8-1 --runtime libcxx@22.1.8-1
+```
+
 ## Linux target runtime
 
 The compiler supplies native compiler-rt under `lib/clang/<major>/lib/<host-triple>`. LLVM builds the host builtins and startup objects first, then builds the remaining compiler-rt libraries with the new Clang. Shared sanitizers use the system C++ ABI. LLVM embeds a private copy of libc++ in libFuzzer so a program using the default driver can link it with libstdc++.
@@ -50,7 +69,7 @@ system headers and library stubs for the selected Xcode installation.
 
 After unpacking the archive, the workflow [checks the linked libraries](../checks/verify-macos-libcxx.sh),
 passes a string across the SDK boundary and catches exceptions thrown in
-each direction. The [CMake probe](../checks/verify-cmake-modules.sh) requires
+each direction. For LLVM 23 and newer, the [CMake probe](../checks/verify-cmake-modules.sh) requires
 the installed manifest and builds both standard modules.
 
 ## C++ named modules in Clang 23.1.8
@@ -133,8 +152,8 @@ The macOS `final` job can start directly from the original run's Debug and
 Release PGO profiles. The shared stage action pins Xcode 27.2 for training
 and compilation. If either profile is missing or expired, or the macOS
 training inputs have changed, the workflow builds an instrumented compiler
-and trains both profiles again. The final build always runs the runtime
-and module checks before publication.
+and trains both profiles again. The final build runs the checks for the
+selected LLVM release before publication.
 
 ## Profile-guided optimization
 

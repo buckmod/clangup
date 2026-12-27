@@ -130,6 +130,24 @@ def verify_llvm_targets(prefix: Path) -> None:
         )
 
 
+def verify_clang_22(prefix: Path, source: Path, version: str) -> None:
+    formatter = prefix / "bin/clang-format"
+    reported = subprocess.check_output([formatter, "--version"], text=True).strip()
+    if reported.split()[:3] != ["clang-format", "version", version]:
+        fail(f"unexpected clang-format version: {reported}")
+    run(
+        [
+            prefix / "bin/clang",
+            "-cc1",
+            "-fsyntax-only",
+            "-Wunused-parameter",
+            "-verify",
+            "-std=c++20",
+            source / "clang/test/SemaCXX/warn-unused-parameters-coroutine.cpp",
+        ]
+    )
+
+
 def verify_codegen(prefix: Path, work: Path) -> None:
     clang = prefix / "bin/clang"
     # Exercise backends independently of target SDK availability.

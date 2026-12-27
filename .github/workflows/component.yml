@@ -6,12 +6,20 @@ on:
       component:
         type: string
         required: true
+      llvm_version:
+        type: string
+        default: ''
       reuse_run_id:
         type: string
         default: ''
+    outputs:
+      version:
+        description: Published upstream version
+        value: ${{ jobs.publish.outputs.version }}
 
 env:
   COMPONENT: ${{ inputs.component }}
+  CLANGUP_LLVM_VERSION: ${{ inputs.llvm_version }}
 
 jobs:
   prepare:
@@ -80,6 +88,7 @@ jobs:
       runner: ${{ matrix.runner }}
       seed_image: ${{ matrix.seed_image }}
       seed_identity: ${{ matrix.seed_identity }}
+      llvm_version: ${{ inputs.llvm_version }}
       profile_run_id: ${{ needs.prepare.outputs.profile_run_id }}
 
   gcc:
@@ -141,6 +150,8 @@ jobs:
 
   publish:
     needs: [prepare, llvm, gcc, sdk]
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
     if: >-
       ${{ !cancelled() && needs.prepare.result == 'success' &&
       (needs.gcc.result == 'success' || needs.llvm.result == 'success' || needs.sdk.result == 'success') }}
@@ -158,12 +169,15 @@ jobs:
       - name: Verify and assemble release
         run: python3 distribution assemble "$COMPONENT" --targets out/targets --output out/release
       - name: Publish release
+        id: publish
         env:
           UPLOAD_ENDPOINT: ${{ vars.CLANGUP_UPLOAD_ENDPOINT }}
         run: |
           token="$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clangup-r2-uploader" | python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
           echo "::add-mask::$token"
           CLANGUP_UPLOAD_TOKEN="$token" python3 distribution publish out/release/release.json --endpoint "$UPLOAD_ENDPOINT"
+          version=$(jq -er '.release.version' out/release/release.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ inputs.component }}-release

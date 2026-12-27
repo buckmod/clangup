@@ -195,13 +195,16 @@ def verify(args, spec: dict, env: dict, prefix: Path, root: str | None) -> None:
         "--runtime",
         selector(spec["release"]),
     ]
+    check_modules = not spec["release"]["version"].startswith("22.")
     if root:
         view = verify_linux(args, spec, env, root, installed, toolchain)
-        run(["bash", CHECKS / "verify-linux-libcxx.sh", view], env=env)
+        if check_modules:
+            run(["bash", CHECKS / "verify-linux-libcxx.sh", view], env=env)
     else:
         view = output(env, *toolchain)
         run(["bash", CHECKS / "verify-macos-libcxx.sh", view], env=env)
-    run(["bash", CHECKS / "verify-cmake-modules.sh", view, "-DREQUIRE_LIBCXX_MODULES=ON"], env=env)
+    if check_modules:
+        run(["bash", CHECKS / "verify-cmake-modules.sh", view, "-DREQUIRE_LIBCXX_MODULES=ON"], env=env)
 
 
 def build(args: argparse.Namespace, spec: dict) -> None:

@@ -4,10 +4,13 @@ set -euo pipefail
 prefix=$(cd "${1:?missing toolchain prefix}" && pwd -P)
 compiler="$prefix/bin/clang++"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-manifest=$("$compiler" -std=c++23 -print-library-module-manifest-path)
-if [[ ! "$manifest" -ef "$prefix/runtime/lib/libc++.modules.json" ]]; then
-    echo "Unexpected libc++ module manifest: $manifest" >&2
-    exit 1
+version=$("$compiler" -dumpversion)
+if [[ $version != 22.* ]]; then
+    manifest=$("$compiler" -std=c++23 -print-library-module-manifest-path)
+    if [[ ! "$manifest" -ef "$prefix/runtime/lib/libc++.modules.json" ]]; then
+        echo "Unexpected libc++ module manifest: $manifest" >&2
+        exit 1
+    fi
 fi
 
 work=$(mktemp -d)

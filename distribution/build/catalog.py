@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -35,6 +36,19 @@ TARGETS = {
 
 def selector(pin: dict) -> str:
     return f"{pin['component']}@{pin['version']}-{pin['release']}"
+
+
+def release_pins(component: str) -> dict:
+    pins = load_json(ROOT / "releases.json")
+    version = os.environ.get("CLANGUP_LLVM_VERSION")
+    if component not in ("clang", "libcxx") or not version or version == pins["llvm"]["version"]:
+        return pins
+    entry = pins["llvm_maintenance"].get(version)
+    if entry is None:
+        fail(f"unknown LLVM version: {version}")
+    llvm = dict(entry, version=version)
+    runtime_patches = llvm.pop("runtime_patches")
+    return {**pins, "llvm": llvm, "runtime_patches": runtime_patches}
 
 
 def release_id(component: str, pins: dict) -> dict:
@@ -264,7 +278,7 @@ def sdk_spec(component: str, triple: str, pins: dict) -> dict:
 def resolve(component: str, triple: str) -> dict:
     if triple not in TARGETS.get(component, set()):
         fail(f"unsupported {component} target {triple}")
-    releases = load_json(ROOT / "releases.json")
+    releases = release_pins(component)
     if component not in COMPILERS:
         return sdk_spec(component, triple, releases)
     os_name, arch = HOSTS[triple]

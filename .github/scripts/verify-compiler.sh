@@ -16,10 +16,10 @@ if [[ $COMPONENT == gcc ]]; then
         -static-libstdc++ -static-libgcc distribution/checks/gcc-smoke.cc -o "$root/host-smoke"
     "$root/host-smoke"
     docker run --rm --network none -v "$root/standalone:/app:ro" "$VERIFY_IMAGE" /app
-elif [[ $RUNNER_OS == macOS ]]; then
-    bash distribution/checks/verify-cmake-modules.sh "$prefix" \
-        -DREQUIRE_LIBCXX_MODULES=OFF -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
-else
+    exit 0
+fi
+
+if [[ $RUNNER_OS == Linux ]]; then
     baseline=7
     if [[ $TARGET == aarch64-unknown-linux-gnu ]]; then baseline=8; fi
     docker run --rm --network host \
@@ -27,5 +27,13 @@ else
         --mount type=bind,src="$PWD",dst=/workspace,readonly \
         "quay.io/centos/centos:$baseline" bash /workspace/distribution/checks/verify-clang-el.sh \
         "el$baseline" /opt/clangup
+fi
+
+version=$("$prefix/bin/clang" -dumpversion)
+if [[ $version == 22.* ]]; then exit 0; fi
+if [[ $RUNNER_OS == macOS ]]; then
+    bash distribution/checks/verify-cmake-modules.sh "$prefix" \
+        -DREQUIRE_LIBCXX_MODULES=OFF -DCMAKE_OSX_SYSROOT="$(xcrun --sdk macosx --show-sdk-path)"
+else
     bash .github/scripts/verify-cmake-modules.sh "$CLANGUP_CONTAINER_IMAGE" "$prefix"
 fi

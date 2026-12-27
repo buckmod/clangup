@@ -247,6 +247,9 @@ def build(args: argparse.Namespace, spec: dict) -> None:
             run(["bash", str(LLVM / "build.sh"), step, *training], env=env)
             if step == "final":
                 layout.verify_llvm_targets(args.work / "prefix")
+                version = spec["release"]["version"]
+                if version.startswith("22."):
+                    layout.verify_clang_22(args.work / "prefix", source, version)
             if target["os"] == "linux" and step in ("instrumented", "final"):
                 name = "instrumented-prefix" if step == "instrumented" else "prefix"
                 finish.trim_linux_install(args.work / name)

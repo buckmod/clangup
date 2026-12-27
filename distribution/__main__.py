@@ -10,9 +10,9 @@ import subprocess
 from pathlib import Path
 
 from build import clang, gcc, sdk
-from build.catalog import COMPILERS, TARGETS, resolve, selector, upstream
+from build.catalog import COMPILERS, TARGETS, release_pins, resolve, selector, upstream
 from build.ci_matrix import build_matrix
-from build.common import ROOT, download, fail, load_json
+from build.common import download, fail
 from build.package import assemble, verify_reuse
 from build.publish import publish
 
@@ -123,7 +123,7 @@ def main() -> None:
     elif args.command == "matrix":
         print(json.dumps(build_matrix(args.component, args.seed, reuse_linux=args.reuse_linux)))
     elif args.command == "fetch":
-        download(upstream(args.component, load_json(ROOT / "releases.json")), args.archive)
+        download(upstream(args.component, release_pins(args.component)), args.archive)
     elif args.command == "verify-reuse":
         verify_reuse("clang", args.directory, args.commit)
     elif args.command == "assemble":
