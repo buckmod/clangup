@@ -33,7 +33,13 @@ class ReleaseTest(unittest.TestCase):
                     target == "arm64-apple-darwin",
                 )
                 self.assertEqual(runtime["source"]["llvm"], upstream["sha256"])
-                self.assertEqual(runtime["source"]["patches"], [])
+                expected = []
+                if target == "source" or target in catalog.SYSROOTS:
+                    expected = [
+                        "compiler-rt-22-gwp-asan-execinfo.patch",
+                        "compiler-rt-22-musl-rlimit64.patch",
+                    ]
+                self.assertEqual([p["name"] for p in runtime["source"]["patches"]], expected)
                 if target != "source":
                     self.assertEqual(catalog.selector(runtime["source"]["compiler"]), "clang@22.1.8-1")
             self.assertEqual(catalog.resolve("musl", "x86_64-unknown-linux-musl"), musl)

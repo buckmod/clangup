@@ -1,0 +1,23 @@
+From: Brian Cain <brian.cain@oss.qualcomm.com>
+Subject: [PATCH] [compiler-rt][sanitizer] Add struct_rlimit64_sz for musl (#189197)
+Upstream: https://github.com/llvm/llvm-project/commit/89d57d03bfa0369fdc5d6825085291f3eb604ea8
+
+diff --git a/compiler-rt/lib/sanitizer_common/sanitizer_platform_limits_posix.cpp b/compiler-rt/lib/sanitizer_common/sanitizer_platform_limits_posix.cpp
+index ea8cc306268c..a818a099a399 100644
+--- a/compiler-rt/lib/sanitizer_common/sanitizer_platform_limits_posix.cpp
++++ b/compiler-rt/lib/sanitizer_common/sanitizer_platform_limits_posix.cpp
+@@ -305,9 +305,12 @@ namespace __sanitizer {
+   unsigned struct_ustat_sz = SIZEOF_STRUCT_USTAT;
+   unsigned struct_rlimit64_sz = sizeof(struct rlimit64);
+   unsigned struct_statvfs64_sz = sizeof(struct statvfs64);
+-#endif // SANITIZER_GLIBC
++#  elif SANITIZER_MUSL
++  // On musl, rlimit64 is an alias for rlimit.
++  unsigned struct_rlimit64_sz = sizeof(struct rlimit);
++#  endif  // SANITIZER_GLIBC
+
+-#if SANITIZER_LINUX && !SANITIZER_ANDROID
++#  if SANITIZER_LINUX && !SANITIZER_ANDROID
+   unsigned struct_timex_sz = sizeof(struct timex);
+   unsigned struct_msqid_ds_sz = sizeof(struct msqid_ds);
+   unsigned struct_mq_attr_sz = sizeof(struct mq_attr);

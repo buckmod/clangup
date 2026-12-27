@@ -85,7 +85,7 @@ if [[ $mode != --msan ]]; then
     build compiler-rt install
     # libomp builds one linkage per CMake tree.
     for shared in OFF ON; do
-        CLANGUP_OMP_SHARED=$shared build openmp install-openmp
+        CLANGUP_OMP_SHARED=$shared build openmp openmp/install
     done
 fi
 printf '%s\n' "$version" > "$out/version"
