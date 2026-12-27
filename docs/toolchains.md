@@ -164,9 +164,9 @@ Each libcxx release includes a target-independent source package. Use `source` a
 ```sh
 target=x86_64-unknown-linux-gnu
 export CLANGUP_PREFIX=$(clangup ensure clang@23.1.8-1)
-src=$(clangup ensure libcxx@23.1.8-2 --target source)
+src=$(clangup ensure libcxx@23.1.8-1 --target source)
 root=$(clangup ensure el7@2026.12.1-1 --target "$target")
-base=$(clangup ensure libcxx@23.1.8-2 --target "$target")
+base=$(clangup ensure libcxx@23.1.8-1 --target "$target")
 bash "$src/build-linux.sh" "$target" "$root" "$PWD/msan" "$PWD/build-msan" --msan "$base"
 ```
 
@@ -272,8 +272,8 @@ Set `CLANGUP_HOME` to choose the installation root. Each component, release and 
 
 ```text
 toolchains/clang/23.1.8-1/x86_64-unknown-linux-gnu/
-runtimes/libcxx/23.1.8-2/aarch64-unknown-linux-musl/
-runtimes/libcxx/23.1.8-2/source/
+runtimes/libcxx/23.1.8-1/aarch64-unknown-linux-musl/
+runtimes/libcxx/23.1.8-1/source/
 sysroots/musl/2026.12.1-1/aarch64-unknown-linux-musl/
 ```
 
