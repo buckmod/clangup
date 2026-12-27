@@ -97,6 +97,10 @@ func (r *ResolveResult) ExactSelector() string {
 	return fmt.Sprintf("%s@%s-%d", r.Component, r.Version, r.Release)
 }
 
+// Keep the archive's C++ symbols private to each Mach-O image. Otherwise
+// dyld can bind stream construction and destruction to different runtimes.
+var darwinLibcxxLinkFlags = []string{"-nostdlib++", "-Wl,-hidden-lc++", "-lc++abi"}
+
 // Configure computes driver arguments from component identities and paths.
 // The resolver controls installation. Locate returns nil for missing inputs.
 func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (*Configuration, error) {
@@ -131,6 +135,9 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 		fmt.Fprintf(h, "%s %s %s %s\n", r.ExactSelector(), r.Target, r.ManifestSHA256, r.ArtifactSHA256)
 	}
 	inst := v.Compiler.Install
+	if v.Runtime != nil && v.Target == "arm64-apple-darwin" {
+		fmt.Fprintln(h, darwinLibcxxLinkFlags)
+	}
 	v.ID = fmt.Sprintf("%x", h.Sum(nil))
 	v.CC, v.CXX = inst.CC, inst.CXX
 	v.CompileFlags, v.LinkFlags = []string{}, []string{}
@@ -219,7 +226,7 @@ func (v *Configuration) libcxxFlags() {
 	v.LinkFlags = append(v.LinkFlags, v.CLinkFlags...)
 	v.LinkFlags = append(v.LinkFlags, "-stdlib=libc++")
 	if !linux {
-		v.LinkFlags = append(v.LinkFlags, "-lc++abi")
+		v.LinkFlags = append(v.LinkFlags, darwinLibcxxLinkFlags...)
 	} else if v.Linkage == "static" {
 		v.LinkFlags = append(v.LinkFlags, "-static-libstdc++")
 	}

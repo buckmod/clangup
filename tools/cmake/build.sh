@@ -25,7 +25,17 @@ cmake -S out/src -B out/build -G Ninja \
 cmake --build out/build --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 cmake --install out/build --strip
 for tool in cmake ctest cpack; do
-  test "$("$stage/bin/$tool" --version | head -1)" = "$tool version ${PACKAGE_VERSION%-clangup.*}"
+  exe="$stage/bin/$tool"
+  output=$("$exe" --version) || {
+    status=$?
+    printf '%s --version exited with status %s\n%s\n' "$exe" "$status" "$output" >&2
+    exit "$status"
+  }
+  expected="$tool version ${PACKAGE_VERSION%-clangup.*}"
+  if [[ ${output%%$'\n'*} != "$expected" ]]; then
+    printf 'Expected %s, got %s\n' "$expected" "$output" >&2
+    exit 1
+  fi
 done
 bash tools/cmake/verify.sh "$stage/bin/cmake"
 "$tar_cmd" --sort=name --owner=0 --group=0 --numeric-owner -C "$stage" -cf - bin share doc \

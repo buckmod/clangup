@@ -97,6 +97,21 @@ func TestConfigResolvesCrossFlagsWithoutAdapters(t *testing.T) {
 	}
 }
 
+func TestDarwinLibcxxLinkage(t *testing.T) {
+	v := Configuration{
+		Target:  "arm64-apple-darwin",
+		Linkage: "static",
+		Runtime: &ResolveResult{Install: &InstallResult{Prefix: "/runtime"}},
+	}
+	v.libcxxFlags()
+	for _, flag := range []string{"-nostdlib++", "-Wl,-hidden-lc++", "-lc++abi"} {
+		if !slices.Contains(v.LinkFlags, flag) || slices.Contains(v.CLinkFlags, flag) ||
+			slices.Contains(v.CompileFlags, flag) || slices.Contains(v.CCompileFlags, flag) {
+			t.Errorf("expected %s only on C++ links: %+v", flag, v)
+		}
+	}
+}
+
 func TestGCCLinkage(t *testing.T) {
 	host := platform.HostTarget()
 	if host == "" {
