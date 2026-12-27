@@ -52,4 +52,6 @@ Pushing a `v*` tag triggers [`.github/workflows/clangup-release.yml`](../.github
 3. Generates `SHA256SUMS`, creates GitHub build provenance attestations for all release artifacts, and publishes the GitHub Release (marked as a prerelease if the tag contains `-`).
 4. For the latest stable release (no `-` suffix), calls the R2 upload Worker via OIDC to sync `https://dl.clangup.dev/install.sh` and `https://dl.clangup.dev/schemas/cmk.schema.json` directly from the tagged commit, compares both downloaded files byte-for-byte against the checkout, and smoke-tests the installer in a temporary directory.
 
-If public-file synchronization fails after publication, rerun the `publish-public-files` job. A weekly health check ([`cli-health.yml`](../.github/workflows/cli-health.yml)) continuously verifies the live installer, schema, and both the latest and preceding stable releases.
+If public-file synchronization fails after publication, rerun the `publish-public-files` job.
+
+The [weekly health check](../.github/workflows/cli-health.yml) installs the latest stable release through the public installer. It runs `clangup list --remote` against the live component index and compares the published schema with `cmk schema`. It also verifies the checksums and versions of the preceding stable release.
