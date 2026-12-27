@@ -22,6 +22,7 @@ jobs:
           export PATH="$RUNNER_TEMP/bin:$PATH"
           curl -fsSL --retry 3 https://dl.clangup.dev/schemas/cmk.schema.json -o schema.json
           jq -e '.type == "object" and .properties.cmake != null' schema.json
+          cmk schema | cmp - schema.json
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           for cli in clangup cmk; do
             test "$("$cli" version)" = "$cli ${latest#v}"
@@ -35,3 +36,7 @@ jobs:
               test "$("./$cli-linux-amd64" version)" = "$cli ${previous#v}"
             done
           fi
+
+      - name: Read the live component index with the installed stable CLI
+        run: |
+          "$RUNNER_TEMP/bin/clangup" list --remote
