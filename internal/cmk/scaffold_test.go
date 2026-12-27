@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/clangup"
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/clangup"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
 )
 
 // Run scaffold tests against the checkout or the unpacked CI release candidate.

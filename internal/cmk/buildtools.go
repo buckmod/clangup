@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup/tools"
+	"github.com/buckmod/clangup/internal/clangup/tools"
 )
 
 // BuildTools holds the resolved cmake, ctest, and ninja executables for a

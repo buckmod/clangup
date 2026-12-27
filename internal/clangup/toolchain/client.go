@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zhscn/clangup/internal/filelock"
+	"github.com/buckmod/clangup/internal/filelock"
 )
 
 const maxJSONSize = 8 << 20

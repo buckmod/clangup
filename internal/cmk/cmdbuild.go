@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 )
 
 // cmdBuild builds target(s), or everything when no target is selected, in the

@@ -7,7 +7,7 @@ declaration (`module M:P;`) have different meanings. The extension or first occu
 
 ## Buck2 and rules_cppm
 
-Check the workspace's [rules_cppm](https://github.com/zhscn/rules_cppm) version and
+Check the workspace's [rules_cppm](https://github.com/buckmod/rules_cppm) version and
 toolchain. In a Buckmod project the root declares `rules_cppm` in `MODULE.bzl`,
 registers `rules_cpp_toolchain` and can list `cpp_devtools` in `dev_deps`.
 Build a locked checkout directly. After changing dependencies, regenerate
@@ -59,7 +59,7 @@ interfaces remain available during export, installation, and consumer BMI rebuil
 file-set visibility controls build inputs. C++ `export` controls language visibility.
 
 When using
-[cmk's CmkModules.cmake](https://github.com/zhscn/clangup/blob/main/docs/cmake/cxx-modules.md),
+[cmk's CmkModules.cmake](https://github.com/buckmod/clangup/blob/main/docs/cmake/cxx-modules.md),
 inspect the project's copy first. By default, a library exposes ordinary `.cppm` files
 under `ROOT` and keeps `.cppm` files under `detail/` and implementation sources private.
 Keep ordinary `main.cc` files, tests that only import modules, and `module M;` units

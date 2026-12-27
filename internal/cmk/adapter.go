@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/buckmod/clangup/internal/clangup"
 	"github.com/spf13/cobra"
-	"github.com/zhscn/clangup/internal/clangup"
 )
 
 func adapterDir() string {

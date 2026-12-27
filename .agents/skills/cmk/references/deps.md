@@ -1,8 +1,8 @@
 # cmk dependency recipes
 
 Use recipes when they fit the project's dependency strategy. See the
-[dependency guide](https://github.com/zhscn/clangup/blob/main/docs/cmake/dependencies.md) for working examples
-and the [reference](https://github.com/zhscn/clangup/blob/main/docs/reference.md) for the recipe contract.
+[dependency guide](https://github.com/buckmod/clangup/blob/main/docs/cmake/dependencies.md) for working examples
+and the [reference](https://github.com/buckmod/clangup/blob/main/docs/reference.md) for the recipe contract.
 Use `cmk add --help` for scaffolding options.
 
 ## Declaration and resolution

@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/buckmod/clangup/internal/platform"
 	"github.com/klauspost/compress/zstd"
-	"github.com/zhscn/clangup/internal/platform"
 )
 
 func TestExactVersions(t *testing.T) {

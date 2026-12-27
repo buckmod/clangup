@@ -18,7 +18,7 @@ curl -fsSL https://dl.clangup.dev/install.sh | sh
 
 Run the installer again to update both commands to the latest stable release. To also install shell completions, replace `| sh` with `| sh -s -- --completion zsh` (supports `bash`, `fish`, or `zsh`; for Zsh, add the printed directory to `fpath` before `compinit`).
 
-By default, binaries install to `~/.local/bin` (override with `CLANGUP_BIN_DIR` or `--bin-dir`). Add it to `PATH` if needed (`export PATH="$HOME/.local/bin:$PATH"`). You can also download verified binaries from [GitHub Releases](https://github.com/zhscn/clangup/releases), or build from source with Go:
+By default, binaries install to `~/.local/bin` (override with `CLANGUP_BIN_DIR` or `--bin-dir`). Add it to `PATH` if needed (`export PATH="$HOME/.local/bin:$PATH"`). You can also download verified binaries from [GitHub Releases](https://github.com/buckmod/clangup/releases), or build from source with Go:
 
 ```sh
 go install ./cmd/clangup ./cmd/cmk
@@ -92,7 +92,7 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 
 For a Buckmod workspace, start with `examples/cpp` in `buckmod-registry`.
 The root registers `rules_cpp_toolchain` and can select a clangup compiler
-installation or a pinned SDK. Use [rules_cppm](https://github.com/zhscn/rules_cppm)
+installation or a pinned SDK. Use [rules_cppm](https://github.com/buckmod/rules_cppm)
 for named modules and `cpp_devtools` for compilation databases and Clang
 checks. Build a locked checkout directly with its `./buck2` launcher.
 

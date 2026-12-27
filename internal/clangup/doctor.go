@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
 )
 
 type doctorCheck struct {

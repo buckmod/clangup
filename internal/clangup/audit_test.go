@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/abi"
+	"github.com/buckmod/clangup/internal/abi"
 )
 
 func TestAuditCLI(t *testing.T) {

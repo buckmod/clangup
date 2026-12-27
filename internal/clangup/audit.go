@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/buckmod/clangup/internal/abi"
 	"github.com/spf13/cobra"
-	"github.com/zhscn/clangup/internal/abi"
 )
 
 // The report already contains every policy failure, including in JSON mode.

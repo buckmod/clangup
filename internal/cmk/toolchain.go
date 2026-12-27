@@ -9,9 +9,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup"
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/platform"
+	"github.com/buckmod/clangup/internal/clangup"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/platform"
 )
 
 // Toolchain describes the system compilers or a clangup installation.

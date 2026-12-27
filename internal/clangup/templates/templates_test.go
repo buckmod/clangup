@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
 	"github.com/klauspost/compress/zstd"
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
 )
 
 func bundle(t *testing.T, extra *tar.Header) []byte {

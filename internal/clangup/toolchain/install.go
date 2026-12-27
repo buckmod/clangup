@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/zhscn/clangup/internal/clangup/archive"
+	"github.com/buckmod/clangup/internal/clangup/archive"
 )
 
 func InstallArchive(filename, destination string, replace bool, component, target string) error {

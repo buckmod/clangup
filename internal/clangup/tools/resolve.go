@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/platform"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/platform"
 )
 
 type Pin struct {
@@ -107,7 +107,7 @@ func Resolve(name, version string) (Pin, error) {
 			base := setting("CLANGUP_CMAKE_DOWNLOAD_BASE", "https://github.com/Kitware/CMake/releases/download")
 			pin, err = resolveChecksums(client, base, version, "cmake-"+version+"-SHA-256.txt", kitwareAsset(version))
 		case name == "cmk":
-			base := setting("CLANGUP_CMK_DOWNLOAD_BASE", "https://github.com/zhscn/clangup/releases/download")
+			base := setting("CLANGUP_CMK_DOWNLOAD_BASE", "https://github.com/buckmod/clangup/releases/download")
 			pin, err = resolveChecksums(client, base, version, "SHA256SUMS", "cmk-"+runtime.GOOS+"-"+runtime.GOARCH)
 		}
 		return err

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/clangup/tools"
+	"github.com/buckmod/clangup/internal/clangup/tools"
 )
 
 func TestToolCommands(t *testing.T) {

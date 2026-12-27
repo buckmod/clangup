@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/buckmod/clangup/internal/clangup"
 )
 
 func TestGCCRecipeDrivers(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/buckmod/clangup/internal/clangup"
 )
 
 type selectorEdit struct {

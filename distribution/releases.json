@@ -19,7 +19,7 @@
   "llvm": {
     "version": "23.1.8",
     "sha256": "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433",
-    "releases": {"clang": 1, "libcxx": 2},
+    "releases": {"clang": 1, "libcxx": 1},
     "patches": {
       "common": [
         "0002-clang-module-static-init.patch",

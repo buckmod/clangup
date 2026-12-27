@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/filelock"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/filelock"
 )
 
 // Publishing a component, selecting a default and cleaning up share the

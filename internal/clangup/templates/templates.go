@@ -12,9 +12,9 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/zhscn/clangup/internal/clangup/archive"
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/filelock"
+	"github.com/buckmod/clangup/internal/clangup/archive"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/filelock"
 )
 
 const baseURL = "https://dl.clangup.dev/templates/v1/"

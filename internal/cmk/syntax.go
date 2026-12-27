@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/zhscn/clangup/internal/cmk/sourcefiles"
+	"github.com/buckmod/clangup/internal/cmk/sourcefiles"
 )
 
 // Select from the configured database so directory scopes include only TUs

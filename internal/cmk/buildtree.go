@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 )
 
 // buildTree is one CMake build directory seen in the context of its

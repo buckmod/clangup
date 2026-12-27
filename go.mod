@@ -1,4 +1,4 @@
-module github.com/zhscn/clangup
+module github.com/buckmod/clangup
 
 go 1.26.0
 

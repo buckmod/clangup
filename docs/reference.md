@@ -467,7 +467,7 @@ Removed releases listed under `components.<component>.deleted` report `release_d
 | `CLANGUP_TOOLS_DIR` | `$CLANGUP_HOME/tools` | Shared host tool store (`<name>/<ver>/<os>-<arch>/.clangup-tool.json`, `.locks/`) |
 | `CLANGUP_TOOLS_BASE_URL` | Base URL of `CLANGUP_INDEX_URL` | R2 base URL for `ninja` and patched `cmake` manifests/archives |
 | `CLANGUP_CMAKE_DOWNLOAD_BASE` | `https://github.com/Kitware/CMake/releases/download` | Kitware CMake archives and checksums |
-| `CLANGUP_CMK_DOWNLOAD_BASE` | `https://github.com/zhscn/clangup/releases/download` | `cmk` GitHub release binaries and `SHA256SUMS` |
+| `CLANGUP_CMK_DOWNLOAD_BASE` | `https://github.com/buckmod/clangup/releases/download` | `cmk` GitHub release binaries and `SHA256SUMS` |
 
 ### `cmk`
 

@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/zhscn/clangup/internal/cmk"
+	"github.com/buckmod/clangup/internal/cmk"
 )
 
 var version = "dev"

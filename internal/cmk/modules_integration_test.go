@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 )
 
 func requireModuleTools(t *testing.T) {

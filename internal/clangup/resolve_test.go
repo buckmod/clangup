@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
 	"github.com/klauspost/compress/zstd"
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
 )
 
 const (
