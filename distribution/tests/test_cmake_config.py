@@ -146,6 +146,15 @@ class CMakeConfigTest(unittest.TestCase):
                 omp = self.linux_sdk("openmp", shared=shared)
                 self.assertEqual(omp["LIBOMP_ENABLE_SHARED"], shared)
 
+    def test_macos_runtime_keeps_libcxx_private_and_uses_system_abi(self):
+        cache = self.probe("../sdk/macos", CLANGUP_PREFIX="/host", CLANGUP_RUNTIME="/runtime")
+        self.assertEqual(cache["LIBCXX_ENABLE_STATIC"], "ON")
+        self.assertEqual(cache["LIBCXX_ENABLE_SHARED"], "OFF")
+        self.assertEqual(cache["LIBCXX_HERMETIC_STATIC_LIBRARY"], "ON")
+        self.assertEqual(cache["LIBCXX_STATICALLY_LINK_ABI_IN_STATIC_LIBRARY"], "OFF")
+        self.assertEqual(cache["LIBCXXABI_INSTALL_LIBRARY"], "OFF")
+        self.assertNotIn("LIBCXX_HERMETIC_STATIC_LIBRARY", self.linux_sdk("runtimes"))
+
     def test_macos_uses_xcode_tools_and_pgo_only(self) -> None:
         macos = (ROOT / "macos.cmake").read_text(encoding="utf-8")
         build = (ROOT / "build.sh").read_text(encoding="utf-8")

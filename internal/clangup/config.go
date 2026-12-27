@@ -97,10 +97,6 @@ func (r *ResolveResult) ExactSelector() string {
 	return fmt.Sprintf("%s@%s-%d", r.Component, r.Version, r.Release)
 }
 
-// Keep the archive's C++ symbols private to each Mach-O image. Otherwise
-// dyld can bind stream construction and destruction to different runtimes.
-var darwinLibcxxLinkFlags = []string{"-nostdlib++", "-Wl,-hidden-lc++", "-lc++abi"}
-
 // Configure computes driver arguments from component identities and paths.
 // The resolver controls installation. Locate returns nil for missing inputs.
 func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (*Configuration, error) {
@@ -135,9 +131,6 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 		fmt.Fprintf(h, "%s %s %s %s\n", r.ExactSelector(), r.Target, r.ManifestSHA256, r.ArtifactSHA256)
 	}
 	inst := v.Compiler.Install
-	if v.Runtime != nil && v.Target == "arm64-apple-darwin" {
-		fmt.Fprintln(h, darwinLibcxxLinkFlags)
-	}
 	v.ID = fmt.Sprintf("%x", h.Sum(nil))
 	v.CC, v.CXX = inst.CC, inst.CXX
 	v.CompileFlags, v.LinkFlags = []string{}, []string{}
@@ -173,17 +166,22 @@ func Configure(c Config, resolve func(string, string) (*ResolveResult, error)) (
 		} else if v.Compiler.Version != v.Runtime.Version {
 			return nil, fmt.Errorf("Clang %s and libc++ %s must have the same LLVM version", v.Compiler.Version, v.Runtime.Version)
 		}
-		v.libcxxFlags()
+		if err := v.configureLibcxx(); err != nil {
+			return nil, err
+		}
 	}
 	return v, nil
 }
 
 // Compile and link actions can run independently. Both need the target,
 // runtime search path and sysroot. Only C++ uses the libc++ headers.
-func (v *Configuration) libcxxFlags() {
+func (v *Configuration) configureLibcxx() error {
 	rt := v.Runtime.Install.Prefix
 	lib := toolchain.RuntimeLibDir(rt, v.Target)
 	linux := strings.Contains(v.Target, "-linux-")
+	if v.Target == "arm64-apple-darwin" && (v.Runtime.SDK == nil || !v.Runtime.SDK.HermeticStaticLibrary) {
+		return fmt.Errorf("%[1]s does not declare private libc++ symbols on macOS. Reinstall with 'clangup install --force %[1]s' or select a hermetic runtime", v.Runtime.ExactSelector())
+	}
 	v.StdlibModulesJSON = filepath.Join(lib, "libc++.modules.json")
 	common := []string{"--target=" + v.Target, "-B" + lib}
 	if v.Sysroot != nil {
@@ -226,10 +224,11 @@ func (v *Configuration) libcxxFlags() {
 	v.LinkFlags = append(v.LinkFlags, v.CLinkFlags...)
 	v.LinkFlags = append(v.LinkFlags, "-stdlib=libc++")
 	if !linux {
-		v.LinkFlags = append(v.LinkFlags, darwinLibcxxLinkFlags...)
+		v.LinkFlags = append(v.LinkFlags, "-lc++abi")
 	} else if v.Linkage == "static" {
 		v.LinkFlags = append(v.LinkFlags, "-static-libstdc++")
 	}
+	return nil
 }
 
 // BindFlags exposes the same component selections in clangup config and cmk toolchain.

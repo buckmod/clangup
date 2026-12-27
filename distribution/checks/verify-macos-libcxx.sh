@@ -4,6 +4,21 @@ set -euo pipefail
 prefix=$(cd "${1:?missing toolchain prefix}" && pwd -P)
 compiler="$prefix/bin/clang++"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
+
+# dyld can load the system libc++ through indirect dependencies. Inspect the
+# archive itself so a linker's export policy cannot mask a packaging error.
+LC_ALL=C xcrun nm -m -U "$prefix/runtime/lib/libc++.a" | awk '
+    / private external / { found_private = 1; next }
+    / external / && !found_public {
+        print "Unexpected public libc++ definition: " $0 > "/dev/stderr"
+        found_public = 1
+    }
+    END {
+        if (!found_private) print "No private libc++ definitions found" > "/dev/stderr"
+        if (found_public || !found_private) exit 1
+    }
+'
+
 version=$("$compiler" -dumpversion)
 if [[ $version != 22.* ]]; then
     manifest=$("$compiler" -std=c++23 -print-library-module-manifest-path)

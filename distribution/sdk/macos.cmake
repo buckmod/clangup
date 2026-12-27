@@ -12,10 +12,12 @@ set(LIBOMP_INSTALL_ALIASES OFF CACHE BOOL "" FORCE)
 set(LIBOMP_OMPD_SUPPORT OFF CACHE BOOL "" FORCE)
 set(OPENMP_ENABLE_OMPT_TOOLS OFF CACHE BOOL "" FORCE)
 
-# A second copy of libc++abi can break typed catches across SDK library
-# boundaries. Use the system runtime for exception handling and RTTI.
+# Keep libc++ definitions private when dyld also loads the system libc++.
 set(LIBCXX_ENABLE_SHARED OFF CACHE BOOL "" FORCE)
 set(LIBCXX_ENABLE_STATIC ON CACHE BOOL "" FORCE)
+set(LIBCXX_HERMETIC_STATIC_LIBRARY ON CACHE BOOL "" FORCE)
+
+# Share the system exception handler and RTTI with Apple SDK libraries.
 set(LIBCXX_STATICALLY_LINK_ABI_IN_STATIC_LIBRARY OFF CACHE BOOL "" FORCE)
 set(LIBCXXABI_ENABLE_ASSERTIONS OFF CACHE BOOL "" FORCE)
 set(LIBCXXABI_ENABLE_SHARED OFF CACHE BOOL "" FORCE)
