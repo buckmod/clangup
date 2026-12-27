@@ -3,6 +3,13 @@ name: clang component
 on:
   workflow_dispatch:
     inputs:
+      llvm_version:
+        description: LLVM version from distribution/releases.json (blank selects the default)
+        type: string
+      publish_libcxx:
+        description: Dispatch the matching libcxx release after Clang is published
+        type: boolean
+        default: false
       reuse_run_id:
         description: "Reuse Linux packages and compatible macOS PGO profiles from this main run (blank builds all targets)"
         type: string
@@ -23,4 +30,22 @@ jobs:
     uses: ./.github/workflows/component.yml
     with:
       component: clang
+      llvm_version: ${{ inputs.llvm_version }}
       reuse_run_id: ${{ inputs.reuse_run_id }}
+
+  runtime:
+    if: github.ref == 'refs/heads/main' && inputs.publish_libcxx
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Publish libcxx with the released compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LLVM_VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          gh workflow run libcxx-component.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f llvm_version="${LLVM_VERSION:?missing published Clang version}"

@@ -18,6 +18,9 @@ on:
       seed_identity:
         type: string
         required: true
+      llvm_version:
+        type: string
+        default: ''
       profile_run_id:
         type: string
         default: ''
@@ -33,6 +36,7 @@ env:
   CLANGUP_BUILD_ENVIRONMENT_IDENTITY: ${{ inputs.seed_image }}
   CLANGUP_BOOTSTRAP_IDENTITY: ${{ inputs.seed_identity }}
   COMPONENT: clang
+  CLANGUP_LLVM_VERSION: ${{ inputs.llvm_version }}
 
 jobs:
   instrumented:

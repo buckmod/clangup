@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +7,39 @@ from unittest.mock import patch
 from build import catalog, common
 
 
+@patch.dict(os.environ, CLANGUP_LLVM_VERSION="")
 class ReleaseTest(unittest.TestCase):
+    def test_llvm_maintenance_release(self):
+        host = "x86_64-unknown-linux-gnu"
+        default = catalog.resolve("clang", host)
+        musl = catalog.resolve("musl", "x86_64-unknown-linux-musl")
+        with patch.dict(os.environ, CLANGUP_LLVM_VERSION="22.1.8"):
+            upstream = catalog.upstream("clang", catalog.release_pins("clang"))
+            self.assertIn("llvmorg-22.1.8/", upstream["url"])
+            for target in catalog.HOSTS:
+                compiler = catalog.resolve("clang", target)
+                self.assertEqual(catalog.selector(compiler["release"]), "clang@22.1.8-1")
+                self.assertEqual(compiler["source"]["sha256"], upstream["sha256"])
+                self.assertEqual(
+                    [p["name"] for p in compiler["source"]["patches"]],
+                    ["clang-22-coroutine-unused-parameter.patch"],
+                )
+            for target in catalog.TARGETS["libcxx"]:
+                runtime = catalog.resolve("libcxx", target)
+                self.assertEqual(catalog.selector(runtime["release"]), "libcxx@22.1.8-1")
+                self.assertEqual(runtime["sdk"]["compiler_version"], "22.1.8")
+                self.assertEqual(runtime["source"]["llvm"], upstream["sha256"])
+                self.assertEqual(runtime["source"]["patches"], [])
+                if target != "source":
+                    self.assertEqual(catalog.selector(runtime["source"]["compiler"]), "clang@22.1.8-1")
+            self.assertEqual(catalog.resolve("musl", "x86_64-unknown-linux-musl"), musl)
+        with patch.dict(os.environ, CLANGUP_LLVM_VERSION=default["release"]["version"]):
+            self.assertEqual(catalog.resolve("clang", host), default)
+        with patch.dict(os.environ, CLANGUP_LLVM_VERSION="22.1.999"):
+            for name in ("clang", "libcxx"):
+                with self.assertRaisesRegex(SystemExit, "unknown LLVM version"):
+                    catalog.resolve(name, host)
+
     def test_compiler_recipes(self):
         self.assertEqual(set(catalog.COMPILERS), {"clang", "gcc"})
         for component in catalog.COMPILERS:

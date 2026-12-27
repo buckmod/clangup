@@ -41,7 +41,7 @@ if [[ $RUNNER_OS == Linux ]]; then
         --mount type=bind,src="$PWD",dst=/workspace,readonly \
         --mount type=bind,src="$root",dst=/build \
         --mount type=bind,src="$PWD/out/stage",dst=/out \
-        -e CLANGUP_BUILD_COMMIT -e CLANGUP_BUILD_ENVIRONMENT_IDENTITY \
+        -e CLANGUP_BUILD_COMMIT -e CLANGUP_BUILD_ENVIRONMENT_IDENTITY -e CLANGUP_LLVM_VERSION \
         -e CLANGUP_BOOTSTRAP_IDENTITY -e HOME=/build/home \
         "$CLANGUP_CONTAINER_IMAGE" python3 distribution "${args[@]}" \
         --work /build/work --output /out --jobs "$(nproc)"

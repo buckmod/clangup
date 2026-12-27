@@ -8,12 +8,32 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from build import catalog, clang
+from build import catalog, clang, sdk
 from build.common import ROOT, sha256_file
 from build.package import archive
 
 
 class PlanTest(unittest.TestCase):
+    def test_runtime_module_probes_follow_the_published_version(self):
+        target = "x86_64-unknown-linux-gnu"
+        args = argparse.Namespace(component="libcxx", target=target, output=Path("out"))
+        for version, check in (("22.1.8", False), ("23.1.8", True)):
+            spec = catalog.resolve("libcxx", target)
+            spec["release"]["version"] = version
+            with (
+                self.subTest(version=version),
+                patch.object(sdk, "install", return_value=("runtime", {})),
+                patch.object(sdk, "verify_linux", return_value="view") as linux,
+                patch.object(sdk, "run") as run,
+            ):
+                sdk.verify(args, spec, {}, Path("prefix"), "root")
+                linux.assert_called_once()
+                scripts = [
+                    call.args[0][1] for call in run.call_args_list if call.args[0][0] == "bash"
+                ]
+                self.assertEqual(sdk.CHECKS / "verify-linux-libcxx.sh" in scripts, check)
+                self.assertEqual(sdk.CHECKS / "verify-cmake-modules.sh" in scripts, check)
+
     def test_default_plan_covers_all_ci_targets(self):
         output = subprocess.check_output([sys.executable, ROOT, "plan", "--json"])
         expected = [
@@ -132,12 +152,16 @@ class ClangStageTest(unittest.TestCase):
         (self.work / "pgo/clang.profdata").touch()
         (self.work / "cmake-arguments.final.txt").touch()
         spec = catalog.resolve("clang", args.target)
-        with patch("build.clang.run"):
+        with patch("build.clang.run"), patch("build.layout.verify_clang_22") as check_22:
             definitions.write_text("set(LLVM_ALL_TARGETS AArch64;X86;RISCV)")
             with self.assertRaisesRegex(SystemExit, "missing .*RISCV"):
                 clang.build(args, spec)
             definitions.write_text("set(LLVM_ALL_TARGETS AArch64;X86)")
             clang.build(args, spec)
+            if spec["release"]["version"].startswith("22."):
+                check_22.assert_called_once_with(prefix, self.root, spec["release"]["version"])
+            else:
+                check_22.assert_not_called()
         restored = self.root / "restored"
         restored.mkdir()
         clang.import_stage("bolt-profile", clang.stage_inputs("bolt-profile", self.root), restored)

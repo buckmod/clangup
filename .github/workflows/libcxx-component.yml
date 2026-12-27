@@ -2,6 +2,10 @@ name: libcxx component
 
 on:
   workflow_dispatch:
+    inputs:
+      llvm_version:
+        description: LLVM version from distribution/releases.json (blank selects the default)
+        type: string
 
 concurrency:
   group: libcxx-component
@@ -18,3 +22,4 @@ jobs:
     uses: ./.github/workflows/component.yml
     with:
       component: libcxx
+      llvm_version: ${{ inputs.llvm_version }}
