@@ -31,12 +31,18 @@ bool call(void (*callback)()) {
 }
 CPP
 cat > client.cc <<'CPP'
+#include <sstream>
 #include <stdexcept>
 #include <string>
 std::string echo(std::string);
 void raise_error();
 bool call(void (*)());
 int main() {
+    {
+        std::ostringstream stream;
+        stream << 42;
+        if (stream.str() != "42") return 4;
+    }
     std::string text(128, 'a');
     if (echo(text) != text + "!") return 1;
     try {

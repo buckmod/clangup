@@ -83,7 +83,9 @@ Use one C++ ABI runtime when exchanging exceptions or C++ objects across shared 
 
 ### Host requirements
 
-Linux hosts need glibc 2.17 or later on x86-64 and 2.28 or later on AArch64. Native builds using the system SDK need the corresponding development files. Apple Silicon requires macOS 11 or later for Clang and 14 or later for GCC, plus the Xcode command line tools. The macOS runtime uses static LLVM libc++ with system libc++abi for exception handling and RTTI. Set `SDKROOT=$(xcrun --show-sdk-path)` in the environment for direct driver invocations.
+Linux hosts need glibc 2.17 or later on x86-64 and 2.28 or later on AArch64. Native builds using the system SDK need the corresponding development files.
+
+Apple Silicon requires macOS 11 or later for Clang and 14 or later for GCC, plus the Xcode command line tools. With `--runtime libcxx`, each executable or dynamic library links a private copy of LLVM libc++ and uses the system libc++abi for exception handling and RTTI. Keep streams and locales within the library that created them. Set `SDKROOT=$(xcrun --show-sdk-path)` in the environment for direct driver invocations.
 
 ### Linux cross compilation
 

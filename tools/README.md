@@ -37,8 +37,8 @@ For AArch64, use `--target aarch64-unknown-linux-gnu --sysroot el8`. CI checks t
 ## Patched CMake (`tools/cmake/`)
 
 - [`cmake/unused-partition-bmis.patch`](cmake/unused-partition-bmis.patch) — Teaches Ninja dyndep generation for Unix Clang's GNU frontend to emit `-x c++` (object-only compilation without a BMI) for private implementation partitions that no translation unit imports.
-- [`cmake/build.sh`](cmake/build.sh) — Builds CMake with `clangup`'s `libcxx` toolchain and static OpenSSL, verifies that Linux binaries have no dynamic C++ or OpenSSL dependencies, runs `cmake/verify.sh`, and packs `cmake.tar.zst`.
-- [`cmake/verify.sh`](cmake/verify.sh) — Integration check exercising C++23 named modules to confirm unused private implementation partitions skip BMI creation while imported partitions and primary interfaces build normally.
+- [`cmake/build.sh`](cmake/build.sh) builds CMake with Clang and static LLVM libc++. Linux packages also link OpenSSL statically. Each tool must exit successfully and report the upstream version before packaging.
+- [`cmake/verify.sh`](cmake/verify.sh) exercises C++20 named modules to confirm unused private implementation partitions skip BMI creation while imported partitions and primary interfaces build normally.
 
 ## Assembling and publishing (`publish.py`)
 
