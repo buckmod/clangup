@@ -6,7 +6,7 @@ This directory builds and publishes standalone host tool archives distributed vi
 
 | Tool | Workflow | Purpose |
 | --- | --- | --- |
-| Patched Buck2 (`2026-12-15-clangup.1`) | [`.github/workflows/buck2-release.yml`](../.github/workflows/buck2-release.yml) | Use checked HTTP archives as cells and scope build aliases to direct dependencies. |
+| Patched Buck2 | [`.github/workflows/buck2-release.yml`](../.github/workflows/buck2-release.yml) | Use checked HTTP archives as cells, scope build aliases to direct dependencies and register workspace commands. |
 | Patched CMake (`4.5.2-clangup.1`) | [`.github/workflows/cmake-release.yml`](../.github/workflows/cmake-release.yml) | CMake 4.5.2 built with [`cmake/unused-partition-bmis.patch`](cmake/unused-partition-bmis.patch) so Unix Clang + Ninja skips generating BMIs for unimported private C++20 module implementation partitions. |
 | Ninja (`1.13.2`) | [`.github/workflows/ninja-release.yml`](../.github/workflows/ninja-release.yml) | Linux builds link libc++ statically and use the target sysroot for dynamic glibc (EL7 on x86-64, EL8 on AArch64). |
 
@@ -16,12 +16,13 @@ All three tools publish for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-g
 
 ## Patched Buck2
 
-The workflow pins the commit behind the upstream date tag. [The build script](buck2/build.sh) applies two patches in order, installs the Rust nightly specified in `rust-toolchain.toml`, and builds the binary and its bundled Prelude using the patched Cargo lockfile. The version reported by `buck2 --version` includes the package revision. Increment the revision whenever a release for the same upstream tag changes.
+The workflow pins the commit behind the upstream date tag. [The build script](buck2/build.sh) applies the numbered patches in order, installs the Rust nightly specified in `rust-toolchain.toml`, and builds the binary and its bundled Prelude using the patched Cargo lockfile. The version reported by `buck2 --version` includes the package revision. Increment the revision whenever a release for the same upstream tag changes.
 
 1. [HTTP archive cells](buck2/0001-http-archive-cells.patch) add the `archive` origin. The root configuration supplies `url`, `sha256` and an optional `strip_prefix` in `[external_cell_<name>]`. Buck2 verifies the bytes before extracting regular files and directories from plain, gzip or zstd tar archives. The cell is available to Starlark imports and `glob()`.
 2. [Cell mappings](buck2/0002-strict-cell-mappings.patch) give each cell a set of names for dependencies. For example, `client = codec=codec_v2` in `[cell_mappings]` lets `client` use `codec//:lib`. With `[buck2] strict_cell_mappings = true`, a cell missing from the table can refer only to itself. CLI arguments accept canonical cell names so maintainers can inspect transitive dependencies. Build files keep their scoped names.
+3. [Workspace commands](buck2/0003-workspace-commands.patch) let the root bind CLI names to BXL functions. See [registration and command execution](buck2/README.md) for the client protocol introduced in `2026-12-15-clangup.2`.
 
-Run `python3 tools/buck2/verify.py /path/to/buck2` to build from a loopback archive, change mappings and check CLI and build-file lookup in the same daemon. CI runs this check on each host before packaging. The upload Worker generates the [DotSlash launcher](../docs/toolchains.md#installing-host-build-tools) from the three verified archive descriptors and publishes it at `tools/buck2/<version>/buck2` before updating the tool index. The launcher and `clangup tool` use the same `bin/buck2` in each archive.
+Run `python3 tools/buck2/verify.py /path/to/buck2` to build from a loopback archive, change mappings and check CLI and build-file lookup in the same daemon. Run `python3 tools/buck2/verify_commands.py /path/to/buck2` to check command selection, argument forwarding and lock replacement. CI runs both checks on each host before packaging. The upload Worker generates the [DotSlash launcher](../docs/toolchains.md#installing-host-build-tools) from the three verified archive descriptors and publishes it at `tools/buck2/<version>/buck2` before updating the tool index. The launcher and `clangup tool` use the same `bin/buck2` in each archive.
 
 ## Linux Ninja
 

@@ -1,0 +1,903 @@
+diff --git a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1322,6 +1322,7 @@
+ dependencies = [
+  "async-recursion",
+  "async-trait",
++ "blake3",
+  "buck2_agent_interactive",
+  "buck2_cli_proto",
+  "buck2_client_ctx",
+diff --git a/app/buck2/src/lib.rs b/app/buck2/src/lib.rs
+--- a/app/buck2/src/lib.rs
++++ b/app/buck2/src/lib.rs
+@@ -91,6 +91,7 @@
+ mod isolation_dir;
+ pub mod panic;
+ pub mod process_context;
++mod project_commands;
+ 
+ const AGENT_CONTEXT_ARG_ID: &str = "agent_context";
+ 
+@@ -264,10 +265,27 @@
+ pub fn exec(process: ProcessContext<'_>) -> ExitResult {
+     let cwd = process.shared.working_dir.clone();
+     let mut immediate_config = ImmediateConfigContext::new(&cwd);
++    let mut cli = Opt::clap_command();
++    let mut args = process.shared.args.to_vec();
++    let mut project = None;
++    let pos = project_commands::position(&cli, &args);
++    if args
++        .get(pos)
++        .is_none_or(|name| cli.find_subcommand(name).is_none() || name == "help")
++    {
++        let commands = project_commands::Registry::read(&immediate_config, &cli);
++        project = match commands.expand(&cli, &mut args, pos) {
++            Ok(project) => project,
++            Err(e) => return ExitResult::bail(e),
++        };
++        if project.is_none() {
++            cli = commands.add_help(cli);
++        }
++    }
+     let arg0_override = buck2_env!("BUCK2_ARG0")?;
+     let expanded_args = expand_argv(
+         arg0_override,
+-        process.shared.args.to_vec(),
++        args,
+         &mut immediate_config,
+         &cwd,
+         &process.shared.stdin_argfile,
+@@ -279,8 +297,7 @@
+         expanded_argv: expanded_args,
+     };
+ 
+-    let clap = Opt::clap_command();
+-    let matches = match clap.try_get_matches_from(argv.expanded_argv.args()) {
++    let matches = match cli.try_get_matches_from(argv.expanded_argv.args()) {
+         Ok(matches) => matches,
+         Err(e) => {
+             // Print colorized output, ExitResult::report will not colorize.
+@@ -299,6 +316,9 @@
+         }
+     };
+     let mut opt = ParsedArgv::parse(argv, matches)?;
++    if let CommandKind::Bxl(cmd) = &mut opt.opt.cmd {
++        cmd.project = project;
++    }
+     let setting_arg_layers = opt
+         .opt
+         .common_opts
+@@ -725,7 +745,11 @@
+             CommandKind::Uquery(cmd) => command_ctx.exec(cmd, matches, events_ctx),
+             CommandKind::Debug(cmd) => cmd.exec(matches, command_ctx, events_ctx),
+             CommandKind::Complete(cmd) => cmd.exec(matches, command_ctx, events_ctx),
+-            CommandKind::Completion(cmd) => cmd.exec(Opt::clap_command(), matches, command_ctx),
++            CommandKind::Completion(cmd) => {
++                let cli = Opt::clap_command();
++                let commands = project_commands::Registry::read(immediate_config, &cli);
++                cmd.exec(commands.add_help(cli), matches, command_ctx)
++            }
+             CommandKind::Docs(cmd) => {
+                 cmd.exec(Opt::clap_command(), matches, command_ctx, events_ctx)
+             }
+diff --git a/app/buck2/src/project_commands.rs b/app/buck2/src/project_commands.rs
+new file mode 100644
+--- /dev/null
++++ b/app/buck2/src/project_commands.rs
+@@ -0,0 +1,182 @@
++//! Resolve command names from the root configuration before expanding @argfiles.
++//! Looking up a name must work before the corresponding cell has been fetched.
++
++use std::collections::BTreeMap;
++use std::collections::BTreeSet;
++
++use buck2_client::commands::bxl::ProjectCommand;
++use buck2_client_ctx::immediate_config::ImmediateConfigContext;
++use buck2_common::legacy_configs::configs::LegacyBuckConfigLocation;
++use buck2_common::legacy_configs::configs::LegacyBuckConfigValue;
++use clap::Command;
++
++// The registration belongs to the workspace. Neither generated lock files
++// nor ambient machine defaults grant permission to write a project file.
++fn from_root(value: &LegacyBuckConfigValue<'_>) -> bool {
++    let LegacyBuckConfigLocation::File(path, _) = value.location() else {
++        return false;
++    };
++    matches!(path, ".buckconfig" | ".buckconfig.local")
++        || (path.starts_with(".buckconfig.d/") && !path.ends_with(".lock"))
++}
++
++fn valid_word(word: &str) -> bool {
++    word.starts_with(|c: char| c.is_ascii_alphabetic())
++        && word
++            .bytes()
++            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
++        && word != "help"
++}
++
++#[derive(Default)]
++pub(crate) struct Registry(BTreeMap<String, (String, Option<String>)>);
++
++impl Registry {
++    pub fn read(ctx: &ImmediateConfigContext, cli: &Command) -> Self {
++        let mut map = BTreeMap::new();
++        if let Ok(root) = ctx.root_config()
++            && let Some(commands) = root.get_section("commands")
++        {
++            let outputs = root.get_section("command_outputs");
++            for (name, entry) in commands.iter() {
++                let (group, sub) = name.split_once('.').unwrap_or((name, ""));
++                if from_root(&entry)
++                    && name.split('.').all(valid_word)
++                    && !sub.contains('.')
++                    && cli.find_subcommand(group).is_none()
++                {
++                    let dst = outputs
++                        .and_then(|s| s.get(name))
++                        .filter(from_root)
++                        .map(|v| v.as_str().to_owned());
++                    map.insert(name.to_owned(), (entry.as_str().to_owned(), dst));
++                }
++            }
++        }
++        Self(map)
++    }
++
++    pub fn add_help(&self, mut cli: Command) -> Command {
++        let mut groups = BTreeMap::<&str, BTreeSet<&str>>::new();
++        for key in self.0.keys() {
++            let (name, sub) = key.split_once('.').unwrap_or((key, ""));
++            let children = groups.entry(name).or_default();
++            if !sub.is_empty() {
++                children.insert(sub);
++            }
++        }
++        for (name, children) in groups {
++            let mut command = Command::new(name.to_owned()).about("Workspace command");
++            if !children.is_empty() {
++                command = command
++                    .subcommand_required(true)
++                    .arg_required_else_help(true);
++                for sub in children {
++                    command = command.subcommand(Command::new(sub.to_owned()));
++                }
++            }
++            cli = cli.subcommand(command);
++        }
++        cli
++    }
++
++    pub fn expand(
++        &self,
++        cli: &Command,
++        args: &mut Vec<String>,
++        pos: usize,
++    ) -> Result<Option<ProjectCommand>, String> {
++        let Some(word) = args.get(pos) else {
++            return Ok(None);
++        };
++        if !valid_word(word) {
++            return Ok(None);
++        }
++        let pair = args.get(pos + 1).map(|sub| format!("{word}.{sub}"));
++        let sub = pair.as_ref().filter(|k| self.0.contains_key(k.as_str()));
++        let key = sub.unwrap_or(word);
++        let Some((entry, output)) = self.0.get(key) else {
++            return Ok(None);
++        };
++        let plan = entry.strip_prefix("command ");
++        if output.is_some() && plan.is_none() {
++            return Err(format!("[command_outputs] {key} requires a command entry"));
++        }
++        let label = plan.unwrap_or(entry);
++        if !label
++            .split_once("//")
++            .is_some_and(|(cell, path)| !cell.is_empty() && path.contains(".bxl:"))
++            || label.starts_with(['-', '@'])
++            || label.contains(char::is_whitespace)
++        {
++            return Err(format!(
++                "Expected a cell-qualified BXL label for [commands] {key}"
++            ));
++        }
++        let tail = &args[pos + 1 + usize::from(sub.is_some())..];
++        if plan.is_some() && matches!(tail, [flag] if flag == "-h" || flag == "--help") {
++            return Ok(None);
++        }
++        let mut buck = vec!["bxl".to_owned()];
++        let mut params = Vec::new();
++        let mut it = tail.iter();
++        let bxl = cli.find_subcommand("bxl").unwrap();
++        while let Some(arg) = it.next() {
++            if arg == "--" {
++                params.extend(it.cloned());
++                break;
++            }
++            if let Some(takes_value) = option(cli, arg).or_else(|| option(bxl, arg))
++                && !matches!(arg.as_str(), "-h" | "--help" | "-V" | "--version")
++            {
++                buck.push(arg.clone());
++                if takes_value {
++                    buck.push(
++                        it.next()
++                            .ok_or_else(|| format!("Missing value for {arg}"))?
++                            .clone(),
++                    );
++                }
++            } else {
++                params.push(arg.clone());
++            }
++        }
++        args.truncate(pos);
++        args.extend(buck);
++        args.push(label.to_owned());
++        args.push("--".to_owned());
++        args.extend(params);
++        Ok(Some(ProjectCommand {
++            plan: plan.is_some(),
++            output: output.clone(),
++        }))
++    }
++}
++
++// The native BXL parser validates the forwarded options and resolves their values.
++fn option(cli: &Command, word: &str) -> Option<bool> {
++    let (arg, attached) = if let Some(long) = word.strip_prefix("--") {
++        let key = long.split('=').next()?;
++        (
++            cli.get_arguments().find(|a| a.get_long() == Some(key))?,
++            long.contains('='),
++        )
++    } else {
++        let short = word.strip_prefix('-')?.chars().next()?;
++        (
++            cli.get_arguments().find(|a| a.get_short() == Some(short))?,
++            word.len() > 2,
++        )
++    };
++    Some(arg.get_action().takes_values() && !attached)
++}
++
++pub fn position(cli: &Command, args: &[String]) -> usize {
++    let mut pos = 1;
++    while let Some(word) = args.get(pos)
++        && let Some(takes_value) = option(cli, word)
++    {
++        pos += 1 + usize::from(takes_value);
++    }
++    pos
++}
+diff --git a/app/buck2_client/BUCK b/app/buck2_client/BUCK
+--- a/app/buck2_client/BUCK
++++ b/app/buck2_client/BUCK
+@@ -7,12 +7,10 @@
+     srcs = glob([
+         "src/**/*.rs",
+     ]),
+-    test_deps = [
+-        "fbsource//third-party/rust:tempfile",
+-    ],
+     deps = [
+         "fbsource//third-party/rust:async-recursion",
+         "fbsource//third-party/rust:async-trait",
++        "fbsource//third-party/rust:blake3",
+         "fbsource//third-party/rust:bytesize",
+         "fbsource//third-party/rust:clap",
+         "fbsource//third-party/rust:futures",
+@@ -24,6 +22,7 @@
+         "fbsource//third-party/rust:serde",
+         "fbsource//third-party/rust:serde_json",
+         "fbsource//third-party/rust:shlex",
++        "fbsource//third-party/rust:tempfile",
+         "fbsource//third-party/rust:threadpool",
+         "fbsource//third-party/rust:tokio",
+         "fbsource//third-party/rust:tokio-stream",
+diff --git a/app/buck2_client/Cargo.toml b/app/buck2_client/Cargo.toml
+--- a/app/buck2_client/Cargo.toml
++++ b/app/buck2_client/Cargo.toml
+@@ -10,6 +10,7 @@
+ [dependencies]
+ async-recursion.workspace = true
+ async-trait.workspace = true
++blake3.workspace = true
+ buck2_agent_interactive.workspace = true
+ buck2_cli_proto.workspace = true
+ buck2_client_ctx.workspace = true
+@@ -37,6 +38,7 @@
+ serde_json.workspace = true
+ shlex.workspace = true
+ superconsole.workspace = true
++tempfile.workspace = true
+ threadpool.workspace = true
+ tokio.workspace = true
+ tokio-stream.workspace = true
+@@ -46,8 +48,5 @@
+ uuid.workspace = true
+ walkdir.workspace = true
+ 
+-[dev-dependencies]
+-tempfile.workspace = true
+-
+ [lints]
+ workspace = true
+diff --git a/app/buck2_client/src/commands/bxl.rs b/app/buck2_client/src/commands/bxl.rs
+--- a/app/buck2_client/src/commands/bxl.rs
++++ b/app/buck2_client/src/commands/bxl.rs
+@@ -35,9 +35,20 @@
+ use crate::commands::build::UploadsToProto;
+ use crate::commands::build::print_build_result;
+ 
++#[path = "workflow.rs"]
++mod workflow;
++
++#[derive(Debug)]
++pub struct ProjectCommand {
++    pub plan: bool,
++    pub output: Option<String>,
++}
++
+ #[derive(Debug, clap::Parser)]
+ #[clap(name = "bxl", about = "Run BXL scripts")]
+ pub struct BxlCommand {
++    #[clap(skip)]
++    pub project: Option<ProjectCommand>,
+     #[clap(flatten)]
+     bxl_opts: BxlCommandOptions,
+ 
+@@ -103,26 +114,66 @@
+         ctx: &mut ClientCommandContext<'_>,
+         events_ctx: &mut EventsCtx,
+     ) -> ExitResult {
+-        let context = ctx.client_context(matches, &self)?;
+-        let result = buckd
+-            .with_flushing()
+-            .bxl(
+-                BxlRequest {
+-                    context: Some(context),
+-                    bxl_label: self.bxl_opts.bxl_label,
+-                    bxl_args: self.bxl_opts.bxl_args,
+-                    build_opts: Some(self.bxl_opts.build_opts.to_proto()),
+-                    target_cfg: Some(self.target_cfg.target_cfg()),
+-                    final_artifact_materializations: self.bxl_opts.materializations.to_proto()
+-                        as i32,
+-                    final_artifact_uploads: self.bxl_opts.upload_final_artifacts.to_proto() as i32,
+-                    print_stacktrace: ctx.verbosity.print_success_stderr(),
+-                },
+-                events_ctx,
+-                ctx.console_interaction_stream(&self.common_ops.console_opts),
+-                &mut StdoutPartialResultHandler,
+-            )
+-            .await;
++        let mut context = ctx.client_context(matches, &self)?;
++        if self.project.is_some() {
++            // A dependency cell may have local aliases that shadow root names.
++            context.working_dir = ctx.paths()?.project_root().root().to_string();
++        }
++        let mut request = BxlRequest {
++            context: Some(context),
++            bxl_label: self.bxl_opts.bxl_label,
++            bxl_args: self.bxl_opts.bxl_args,
++            build_opts: Some(self.bxl_opts.build_opts.to_proto()),
++            target_cfg: Some(self.target_cfg.target_cfg()),
++            final_artifact_materializations: self.bxl_opts.materializations.to_proto() as i32,
++            final_artifact_uploads: self.bxl_opts.upload_final_artifacts.to_proto() as i32,
++            print_stacktrace: ctx.verbosity.print_success_stderr(),
++        };
++        let mut stdout = Vec::new();
++        let result = if let Some(ProjectCommand { plan: true, output }) = self.project {
++            let mut flow = match workflow::Workflow::start(
++                ctx.paths()?.project_root().root().as_ref(),
++                output,
++                &mut request,
++            ) {
++                Ok(flow) => flow,
++                Err(e) => return ExitResult::bail(e),
++            };
++            loop {
++                events_ctx.begin_step();
++                let result = buckd
++                    .with_flushing()
++                    .bxl(
++                        request.clone(),
++                        events_ctx,
++                        ctx.console_interaction_stream(&self.common_ops.console_opts),
++                        &mut StdoutPartialResultHandler,
++                    )
++                    .await;
++                if matches!(&result, Ok(CommandOutcome::Success(r)) if r.errors.is_empty()) {
++                    match flow.advance(&mut request, events_ctx.step_stdout()) {
++                        Ok(Some(data)) => stdout = data,
++                        Ok(None) => continue,
++                        Err(e) => {
++                            events_ctx.end_steps().await?;
++                            return ExitResult::bail(e);
++                        }
++                    }
++                }
++                events_ctx.end_steps().await?;
++                break result;
++            }
++        } else {
++            buckd
++                .with_flushing()
++                .bxl(
++                    request,
++                    events_ctx,
++                    ctx.console_interaction_stream(&self.common_ops.console_opts),
++                    &mut StdoutPartialResultHandler,
++                )
++                .await
++        };
+         let success = match &result {
+             Ok(CommandOutcome::Success(response)) => response.errors.is_empty(),
+             _ => false,
+@@ -143,7 +194,6 @@
+         let response = result??;
+ 
+         print_build_result(&console, &response.errors)?;
+-        let mut stdout = Vec::new();
+         if let Some(build_report) = response.serialized_build_report {
+             stdout.extend(build_report.as_bytes());
+             writeln!(&mut stdout)?;
+diff --git a/app/buck2_client/src/commands/workflow.rs b/app/buck2_client/src/commands/workflow.rs
+new file mode 100644
+--- /dev/null
++++ b/app/buck2_client/src/commands/workflow.rs
+@@ -0,0 +1,306 @@
++//! Client-owned effects for explicitly registered, multi-request BXL commands.
++//! The first request returns a plan. The second produces the result or asks to
++//! refresh the discovery files before running the same function again.
++
++use std::collections::BTreeMap;
++use std::fs;
++use std::fs::File;
++use std::io;
++use std::io::Write;
++use std::path::Component;
++use std::path::Path;
++use std::path::PathBuf;
++
++use buck2_cli_proto::BxlRequest;
++use buck2_cli_proto::ConfigOverride;
++use buck2_cli_proto::config_override::ConfigType;
++use serde::Deserialize;
++
++const RETRY: &[u8] = b"BUCK2_COMMAND_V1\n";
++const MAX_STEPS: usize = 64;
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Plan {
++    version: u32,
++    bxl: String,
++    #[serde(default)]
++    args: Vec<String>,
++    #[serde(default)]
++    files: BTreeMap<String, String>,
++    expect: Option<String>,
++}
++
++fn invalid(msg: &str) -> io::Error {
++    io::Error::new(io::ErrorKind::InvalidInput, msg)
++}
++
++fn file_path(dir: &Path, name: &str) -> io::Result<PathBuf> {
++    let mut path = dir.to_owned();
++    if name.is_empty() {
++        return Err(invalid("Empty command file name"));
++    }
++    for part in Path::new(name).components() {
++        let Component::Normal(part) = part else {
++            return Err(invalid("Invalid command file path"));
++        };
++        if part == ".git" {
++            return Err(invalid("Reserved command path"));
++        }
++        path.push(part);
++        if path.is_symlink() {
++            return Err(invalid("Symlink in command path"));
++        }
++    }
++    Ok(path)
++}
++
++fn output_path(root: &Path, name: &str) -> io::Result<PathBuf> {
++    let Some(stem) = name
++        .strip_prefix(".buckconfig.d/")
++        .and_then(|s| s.strip_suffix(".lock"))
++    else {
++        return Err(invalid(
++            "Expected .buckconfig.d/NAME.lock in [command_outputs]",
++        ));
++    };
++    if stem.is_empty()
++        || !stem
++            .bytes()
++            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
++    {
++        return Err(invalid("Invalid lock name"));
++    }
++    file_path(root, name)
++}
++
++struct Output {
++    name: String,
++    original: Option<Vec<u8>>,
++    _guard: File,
++}
++
++fn existing(path: &Path) -> io::Result<Option<Vec<u8>>> {
++    if path.try_exists()? && !path.is_file() {
++        return Err(invalid("Expected a regular lock file"));
++    }
++    match fs::read(path) {
++        Ok(data) => Ok(Some(data)),
++        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
++        Err(e) => Err(e),
++    }
++}
++
++impl Output {
++    fn open(root: &Path, name: String) -> io::Result<Self> {
++        let path = output_path(root, &name)?;
++        // The workspace directory survives atomic lock replacement and is
++        // shared by clients using different isolation directories.
++        let guard = File::open(root)?;
++        guard.try_lock().map_err(|e| match e {
++            fs::TryLockError::WouldBlock => invalid("Another workspace command is updating a lock"),
++            fs::TryLockError::Error(e) => e,
++        })?;
++        Ok(Self {
++            name,
++            original: existing(&path)?,
++            _guard: guard,
++        })
++    }
++
++    fn install(&self, root: &Path, data: &[u8]) -> io::Result<()> {
++        let path = output_path(root, &self.name)?;
++        if existing(&path)? != self.original {
++            return Err(invalid("Lock changed during command, retry"));
++        }
++        if self.original.as_deref() == Some(data) {
++            return Ok(());
++        }
++        fs::create_dir_all(root.join(".buckconfig.d"))?;
++        // Buck reads every fragment in .buckconfig.d. Stage the complete
++        // replacement on the same filesystem outside that directory.
++        let mut tmp = tempfile::NamedTempFile::new_in(root)?;
++        tmp.write_all(data)?;
++        tmp.persist(output_path(root, &self.name)?)?;
++        Ok(())
++    }
++}
++
++pub(super) struct Workflow {
++    root: PathBuf,
++    output: Option<Output>,
++    plan: Option<Plan>,
++    staged: bool,
++    step: usize,
++}
++
++impl Workflow {
++    pub(super) fn start(
++        root: &Path,
++        name: Option<String>,
++        req: &mut BxlRequest,
++    ) -> io::Result<Self> {
++        let output = name.map(|n| Output::open(root, n)).transpose()?;
++        req.bxl_args = vec![
++            "--request".to_owned(),
++            serde_json::json!({"argv": req.bxl_args}).to_string(),
++        ];
++        Ok(Self {
++            root: root.to_owned(),
++            output,
++            plan: None,
++            staged: false,
++            step: 0,
++        })
++    }
++
++    fn stage(&mut self, req: &mut BxlRequest, plan: &Plan) -> io::Result<()> {
++        if plan.files.values().map(String::len).sum::<usize>() > 64 * 1024 * 1024 {
++            return Err(invalid("Command snapshot exceeds 64 MiB"));
++        }
++        if !plan.files.contains_key("config") {
++            return Err(invalid("Expected command configuration"));
++        }
++        // Buck-out is excluded from source lookup. Publish a complete immutable
++        // tree once so repeating the same query produces no watcher events.
++        let cache = file_path(&self.root, ".buck2-commands")?;
++        fs::create_dir_all(&cache)?;
++        let digest = blake3::hash(&serde_json::to_vec(&plan.files)?).to_hex();
++        let relative = format!(".buck2-commands/{digest}");
++        let stage = file_path(&self.root, &relative)?;
++        if !stage.try_exists()? {
++            let pending = tempfile::Builder::new().prefix("new-").tempdir_in(&cache)?;
++            for (name, text) in &plan.files {
++                if name != "config"
++                    && !(name.ends_with(".json")
++                        || name.ends_with(".bzl")
++                        || name.ends_with("/PACKAGE"))
++                {
++                    return Err(invalid("Unsupported command file"));
++                }
++                let path = file_path(pending.path(), name)?;
++                fs::create_dir_all(path.parent().unwrap())?;
++                let mut file = File::create_new(path)?;
++                if name == "config" {
++                    file.write_all(text.replace("__BUCK2_STAGE__", &relative).as_bytes())?;
++                } else {
++                    file.write_all(text.as_bytes())?;
++                }
++            }
++            // A concurrent reader may have published the same snapshot.
++            if let Err(e) = fs::rename(pending.path(), &stage) {
++                if !stage.try_exists()? {
++                    return Err(e);
++                }
++            } else {
++                drop(pending.keep());
++            }
++        }
++        // Revalidate the exact tree before loading executable Starlark from it.
++        let mut seen = 0;
++        for entry in walkdir::WalkDir::new(&stage).follow_root_links(false) {
++            let entry = entry?;
++            if entry.file_type().is_dir() {
++                continue;
++            }
++            if !entry.file_type().is_file() {
++                return Err(invalid("Invalid command cache entry"));
++            }
++            let name = entry.path().strip_prefix(&stage).unwrap().to_string_lossy();
++            let text = plan
++                .files
++                .get(name.as_ref())
++                .ok_or_else(|| invalid("Unexpected command cache entry"))?;
++            let data = fs::read(entry.path())?;
++            let matches = if name == "config" {
++                data == text.replace("__BUCK2_STAGE__", &relative).as_bytes()
++            } else {
++                data == text.as_bytes()
++            };
++            if !matches {
++                return Err(invalid(
++                    "Command cache changed. Remove .buck2-commands and retry",
++                ));
++            }
++            seen += 1;
++        }
++        if seen != plan.files.len() {
++            return Err(invalid("Incomplete command cache"));
++        }
++        let context = req.context.as_mut().unwrap();
++        if self.staged {
++            context.config_overrides.pop();
++        }
++        context.config_overrides.push(ConfigOverride {
++            config_type: ConfigType::File as i32,
++            cell: None,
++            config_override: stage.join("config").to_string_lossy().into_owned(),
++        });
++        self.staged = true;
++        Ok(())
++    }
++
++    pub(super) fn advance(
++        &mut self,
++        req: &mut BxlRequest,
++        result: Vec<u8>,
++    ) -> io::Result<Option<Vec<u8>>> {
++        self.step += 1;
++        let plan = match self.plan.take() {
++            None => {
++                let plan: Plan = serde_json::from_slice(&result)?;
++                if plan.version != 1
++                    || !plan.bxl.starts_with("//")
++                    || !plan.bxl.contains(".bxl:")
++                    || plan.bxl.contains("..")
++                {
++                    return Err(invalid(
++                        "Expected a v1 plan with a cell-relative BXL function",
++                    ));
++                }
++                if self.output.is_some() != plan.expect.is_some()
++                    || plan.expect.as_deref() == Some("")
++                {
++                    return Err(invalid("Plan and [command_outputs] disagree"));
++                }
++                let (cell, _) = req.bxl_label.split_once("//").unwrap();
++                req.bxl_label = format!("{}{}", cell, plan.bxl);
++                req.bxl_args.clone_from(&plan.args);
++                plan
++            }
++            Some(mut plan) => {
++                if let Some(next) = result.strip_prefix(RETRY) {
++                    let updates: BTreeMap<String, String> = serde_json::from_slice(next)?;
++                    if !self.staged
++                        || updates.is_empty()
++                        || updates.contains_key("config")
++                        || self.step >= MAX_STEPS
++                    {
++                        return Err(invalid(
++                            "Invalid command continuation or step limit exceeded",
++                        ));
++                    }
++                    if updates.iter().all(|(k, v)| plan.files.get(k) == Some(v)) {
++                        return Err(invalid("Command made no progress"));
++                    }
++                    plan.files.extend(updates);
++                    plan
++                } else {
++                    if let (Some(output), Some(header)) = (&self.output, plan.expect) {
++                        if !result.starts_with(header.as_bytes()) {
++                            return Err(invalid("Unexpected lock format"));
++                        }
++                        output.install(&self.root, &result)?;
++                        return Ok(Some(Vec::new()));
++                    }
++                    return Ok(Some(result));
++                }
++            }
++        };
++        if !plan.files.is_empty() {
++            self.stage(req, &plan)?;
++        }
++        self.plan = Some(plan);
++        Ok(None)
++    }
++}
+diff --git a/app/buck2_client_ctx/src/events_ctx.rs b/app/buck2_client_ctx/src/events_ctx.rs
+--- a/app/buck2_client_ctx/src/events_ctx.rs
++++ b/app/buck2_client_ctx/src/events_ctx.rs
+@@ -124,6 +124,9 @@
+ 
+ impl PartialResultCtx<'_> {
+     pub async fn stdout(&mut self, bytes: &[u8]) -> buck2_error::Result<()> {
++        if let Some(step) = &mut self.inner.step {
++            return step.append(bytes);
++        }
+         self.inner
+             .try_for_each_subscriber(|subscriber| subscriber.handle_output(bytes))
+             .await
+@@ -228,7 +231,15 @@
+             };
+             match next {
+                 StreamValue::Event(event) => {
+-                    let event = event.try_into()?;
++                    let event: BuckEvent = event.try_into()?;
++                    if let Some(step) = &mut self.inner.step
++                        && let buck2_data::buck_event::Data::Instant(instant) = event.data()
++                        && let Some(buck2_data::instant_event::Data::StreamingOutput(msg)) =
++                            &instant.data
++                    {
++                        step.append(msg.message.as_bytes())?;
++                        continue;
++                    }
+                     if let Some(client_snapshots) = &mut self.client_snapshots
+                         && let Some(snapshot) = client_snapshots.received(&event)
+                         && let Some(recorder) = &mut self.inner.recorder
+@@ -497,8 +508,30 @@
+     }
+ }
+ 
++// A client command can issue several RPCs. Intermediate protocol bytes belong
++// to the caller, while diagnostics and progress still reach the subscribers.
++#[derive(Default)]
++struct Step {
++    stdout: Vec<u8>,
++    result: Option<CommandResult>,
++}
++
++impl Step {
++    fn append(&mut self, data: &[u8]) -> buck2_error::Result<()> {
++        if self.stdout.len() + data.len() > 64 * 1024 * 1024 {
++            return Err(buck2_error::buck2_error!(
++                buck2_error::ErrorTag::Input,
++                "Command response exceeds 64 MiB"
++            ));
++        }
++        self.stdout.extend_from_slice(data);
++        Ok(())
++    }
++}
++
+ /// Forwards events to a list of subscribers to record and report build events.
+ pub struct EventsCtx {
++    step: Option<Step>,
+     pub recorder: Option<Box<InvocationRecorder>>,
+     pub(crate) subscribers: Vec<Box<dyn EventSubscriber>>,
+     // buck_log_dir and command_report_path are used to write the command report.
+@@ -531,6 +564,7 @@
+         subscribers: Vec<Box<dyn EventSubscriber>>,
+     ) -> Self {
+         Self {
++            step: None,
+             subscribers,
+             recorder: recorder.map(Box::new),
+             buck_log_dir: None,
+@@ -686,10 +720,30 @@
+             .await
+     }
+ 
++    pub fn begin_step(&mut self) {
++        self.step = Some(Step::default());
++    }
++
++    pub fn step_stdout(&mut self) -> Vec<u8> {
++        std::mem::take(&mut self.step.as_mut().unwrap().stdout)
++    }
++
++    pub async fn end_steps(&mut self) -> buck2_error::Result<()> {
++        if let Some(result) = self.step.take().and_then(|s| s.result) {
++            self.handle_command_result(&result).await?;
++        }
++        self.handle_stream_end();
++        Ok(())
++    }
++
+     async fn handle_command_result(
+         &mut self,
+         result: &buck2_cli_proto::CommandResult,
+     ) -> buck2_error::Result<()> {
++        if let Some(step) = &mut self.step {
++            step.result = Some(result.clone());
++            return Ok(());
++        }
+         self.try_for_each_subscriber(|subscriber| subscriber.handle_command_result(result))
+             .await
+     }
+@@ -763,7 +817,9 @@
+     }
+ 
+     pub(crate) fn handle_stream_end(&mut self) {
+-        self.for_each_subscriber(|subscriber| subscriber.handle_stream_end());
++        if self.step.is_none() {
++            self.for_each_subscriber(|subscriber| subscriber.handle_stream_end());
++        }
+     }
+ 
+     pub(crate) fn handle_daemon_connection_failure(&mut self) {
+diff --git a/app/buck2_client_ctx/src/subscribers/simpleconsole.rs b/app/buck2_client_ctx/src/subscribers/simpleconsole.rs
+--- a/app/buck2_client_ctx/src/subscribers/simpleconsole.rs
++++ b/app/buck2_client_ctx/src/subscribers/simpleconsole.rs
+@@ -189,6 +189,7 @@
+ /// Just repeats stdout and stderr to client process.
+ pub struct SimpleConsole<E> {
+     tty_mode: TtyMode,
++    printed_build_id: Option<TraceId>,
+     verbosity: Verbosity,
+     // Whether to show "Waiting for daemon..." when no root spans are received
+     expect_spans: bool,
+@@ -214,6 +215,7 @@
+     ) -> Self {
+         let now = Instant::now();
+         SimpleConsole {
++            printed_build_id: None,
+             tty_mode: TtyMode::Enabled,
+             verbosity,
+             expect_spans,
+@@ -236,6 +238,7 @@
+     ) -> Self {
+         let now = Instant::now();
+         SimpleConsole {
++            printed_build_id: None,
+             tty_mode: TtyMode::Disabled,
+             verbosity,
+             expect_spans,
+@@ -491,6 +494,10 @@
+         _command: &buck2_data::CommandStart,
+         event: &BuckEvent,
+     ) -> buck2_error::Result<()> {
++        let trace = event.trace_id()?;
++        if self.printed_build_id.replace(trace.clone()) == Some(trace) {
++            return Ok(());
++        }
+         if cfg!(fbcode_build) {
+             echo!(
+                 "Buck UI: https://www.internalfb.com/buck2/{}",
