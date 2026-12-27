@@ -6,10 +6,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/zhscn/clangup/internal/clangup/archive"
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/filelock"
-	"github.com/zhscn/clangup/internal/platform"
+	"github.com/buckmod/clangup/internal/clangup/archive"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/filelock"
+	"github.com/buckmod/clangup/internal/platform"
 )
 
 const receipt = ".clangup-tool.json"

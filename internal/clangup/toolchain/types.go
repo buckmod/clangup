@@ -1,6 +1,6 @@
 package toolchain
 
-import "github.com/zhscn/clangup/internal/abi"
+import "github.com/buckmod/clangup/internal/abi"
 
 type Object struct {
 	Key    string `json:"key"`

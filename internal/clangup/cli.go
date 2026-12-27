@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/platform"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/platform"
 )
 
 // Command definitions. Each one parses flags, calls the engine

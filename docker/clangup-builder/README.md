@@ -33,3 +33,13 @@ docker build \
 Published tags are immutable version numbers (`1`, …) and `latest` via
 [`.github/workflows/clangup-builder.yml`](../../.github/workflows/clangup-builder.yml),
 which refuses to overwrite an existing version tag.
+
+## Restore a build image
+
+Use [Restore build image](../../.github/workflows/restore-image.yml) on
+`main` to recover a missing builder or seed image from a public GHCR
+namespace. Supply the source owner, image name, version and the index digest
+from a trusted build record. The workflow verifies both Linux architectures,
+copies the index and its images by digest, and checks the destination against
+the original index. It refuses to replace an existing tag with a different
+digest. Select `latest` only when restoring the current version.

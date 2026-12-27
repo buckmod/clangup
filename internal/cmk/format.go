@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/cmk/checks"
-	"github.com/zhscn/clangup/internal/cmk/sourcefiles"
+	"github.com/buckmod/clangup/internal/cmk/checks"
+	"github.com/buckmod/clangup/internal/cmk/sourcefiles"
 )
 
 type fmtJSONFile struct {

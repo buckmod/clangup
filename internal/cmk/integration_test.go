@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zhscn/clangup/internal/clangup"
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
+	"github.com/buckmod/clangup/internal/clangup"
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 )
 
 func requireTools(t *testing.T) {

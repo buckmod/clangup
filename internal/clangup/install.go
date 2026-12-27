@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/platform"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/platform"
 )
 
 type ResolveResult struct {

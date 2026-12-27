@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/cmk/sourcefiles"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/cmk/sourcefiles"
 )
 
 // syncRootCompileCommands refreshes the project-root compile_commands.json

@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
 )
 
 // Shell completion callbacks. Every callback here runs interactively on <Tab>,

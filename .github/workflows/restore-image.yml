@@ -1,0 +1,83 @@
+name: Restore build image
+run-name: Restore ${{ inputs.image }}:${{ inputs.version }}
+on:
+  workflow_dispatch:
+    inputs:
+      source_owner:
+        description: Public GHCR namespace containing the backup
+        required: true
+        type: string
+      image:
+        required: true
+        type: choice
+        options: [clangup-builder, clangup-seed]
+      version:
+        description: Immutable version tag to restore
+        required: true
+        type: string
+      digest:
+        description: Trusted SHA-256 digest of the multi-platform index
+        required: true
+        type: string
+      latest:
+        description: Also initialize the latest tag
+        type: boolean
+        default: false
+
+permissions:
+  packages: write
+
+concurrency:
+  group: ${{ inputs.image }}-publish
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Verify and copy the index and both platform images
+        env:
+          SOURCE_OWNER: ${{ inputs.source_owner }}
+          IMAGE: ${{ inputs.image }}
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.digest }}
+          LATEST: ${{ inputs.latest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          [[ "$SOURCE_OWNER" =~ ^[a-zA-Z0-9-]+$ ]]
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          case "$IMAGE" in
+            clangup-builder) [[ "$VERSION" =~ ^[0-9]+$ ]] ;;
+            clangup-seed) [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+-[0-9]+$ ]] ;;
+            *) exit 1 ;;
+          esac
+          if ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y skopeo
+          fi
+          src="docker://ghcr.io/${SOURCE_OWNER,,}/$IMAGE@$DIGEST"
+          dst="docker://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$IMAGE"
+          skopeo inspect --no-creds --raw "$src" > index.json
+          echo "${DIGEST#sha256:}  index.json" | sha256sum -c -
+          jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] |
+            contains(["amd64", "arm64"])' index.json
+
+          echo "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          tags=("$VERSION")
+          if [[ "$LATEST" == true ]]; then tags+=(latest); fi
+          for tag in "${tags[@]}"; do
+            if skopeo inspect --raw "$dst:$tag" > current.json 2> inspect.err; then
+              cmp index.json current.json
+              continue
+            fi
+            if ! grep -Eiq 'manifest unknown|name unknown|not found|404' inspect.err; then
+              cat inspect.err >&2
+              exit 1
+            fi
+            skopeo copy --retry-times 3 --all --preserve-digests --src-no-creds "$src" "$dst:$tag"
+            skopeo inspect --raw "$dst:$tag" > current.json
+            cmp index.json current.json
+          done

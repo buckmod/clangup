@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/clangup"
-	"github.com/zhscn/clangup/internal/platform"
+	"github.com/buckmod/clangup/internal/clangup"
+	"github.com/buckmod/clangup/internal/platform"
 )
 
 func stubToolchainUpdate(t *testing.T, wantSelector string) {

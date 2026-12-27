@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
 )
 
 func checkCPUISA(check *doctorCheck, record *toolchain.InstallRecord) bool {

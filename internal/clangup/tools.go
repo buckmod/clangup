@@ -6,8 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/zhscn/clangup/internal/clangup/tools"
-	"github.com/zhscn/clangup/internal/platform"
+	"github.com/buckmod/clangup/internal/clangup/tools"
+	"github.com/buckmod/clangup/internal/platform"
 )
 
 func newToolCommand() *cobra.Command {

@@ -11,7 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/zhscn/clangup/internal/clangup/tools"
+	"github.com/buckmod/clangup/internal/clangup/tools"
 )
 
 // cmdSync builds the named deps (default: all) and their needs.

@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/cmk/cxxmodules"
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
+	"github.com/buckmod/clangup/internal/cmk/cxxmodules"
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 )
 
 type moduleCheckOptions struct {

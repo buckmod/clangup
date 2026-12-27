@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
 )
 
 // Release jobs test an unpublished package through the normal HTTPS client.

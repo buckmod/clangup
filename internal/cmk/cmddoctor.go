@@ -12,10 +12,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/zhscn/clangup/internal/clangup"
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/clangup/tools"
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
+	"github.com/buckmod/clangup/internal/clangup"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/clangup/tools"
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 )
 
 // doctorChecker prints ✓/•/!/✗ lines and remembers whether anything failed.

@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/buckmod/clangup/internal/abi"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/platform"
 	"github.com/spf13/cobra"
-	"github.com/zhscn/clangup/internal/abi"
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/platform"
 )
 
 // Config selects the compiler for the host and libraries for the target.

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-repository="zhscn/clangup"
+repository="buckmod/clangup"
 completion=
 bin_dir="${CLANGUP_BIN_DIR:-${HOME:+$HOME/.local/bin}}"
 

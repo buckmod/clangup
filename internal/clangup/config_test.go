@@ -6,9 +6,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/abi"
-	"github.com/zhscn/clangup/internal/clangup/toolchain"
-	"github.com/zhscn/clangup/internal/platform"
+	"github.com/buckmod/clangup/internal/abi"
+	"github.com/buckmod/clangup/internal/clangup/toolchain"
+	"github.com/buckmod/clangup/internal/platform"
 )
 
 func TestConfigConstraints(t *testing.T) {

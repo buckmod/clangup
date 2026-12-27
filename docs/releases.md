@@ -1,6 +1,6 @@
 # Release Policy
 
-Install the latest stable `clangup` and `cmk` CLIs with the [installer](../README.md#installation), or download specific versions from [GitHub Releases](https://github.com/zhscn/clangup/releases).
+Install the latest stable `clangup` and `cmk` CLIs with the [installer](../README.md#installation), or download specific versions from [GitHub Releases](https://github.com/buckmod/clangup/releases).
 
 `clangup` and `cmk` share a single repository release tag (`vX.Y.Z`). Toolchain components (`clang`, `libcxx`, `gcc`) and R2 host tools (`ninja`, patched `cmake`) follow independent release cycles — commit `cmk.lock` to pin and reproduce your compiler and build tools across machines.
 
@@ -14,7 +14,7 @@ The public installer (`dl.clangup.dev/install.sh`) tracks the latest stable rele
   tag=v1.0.0-rc.2
   dir=$(mktemp -d)
   cd "$dir"
-  gh release download "$tag" --repo zhscn/clangup -p '*-linux-amd64' -p SHA256SUMS
+  gh release download "$tag" --repo buckmod/clangup -p '*-linux-amd64' -p SHA256SUMS
   for cli in clangup cmk; do
     grep "  ${cli}-linux-amd64$" SHA256SUMS | sha256sum -c -
     install -m 755 "$cli-linux-amd64" "$cli"
@@ -38,7 +38,7 @@ Download the target asset (`clangup-<os>-<arch>` or `cmk-<os>-<arch>`) and `SHA2
 
 ```sh
 grep '  cmk-linux-amd64$' SHA256SUMS | sha256sum -c -
-gh attestation verify cmk-linux-amd64 --repo zhscn/clangup
+gh attestation verify cmk-linux-amd64 --repo buckmod/clangup
 ```
 
 The checksum verifies file integrity against the release manifest, and the attestation verifies the exact GitHub Actions workflow and commit that produced the artifact.

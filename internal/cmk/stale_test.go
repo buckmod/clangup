@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 )
 
 func TestCompileGlobSegment(t *testing.T) {

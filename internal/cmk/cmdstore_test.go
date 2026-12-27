@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/clangup"
+	"github.com/buckmod/clangup/internal/clangup"
 )
 
 func TestCleanToolchainPrefixes(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 )
 
 // foreignTree scaffolds a project without cmk.yaml holding one existing

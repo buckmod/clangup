@@ -14,7 +14,7 @@ concurrency:
 
 env:
   PACKAGE_VERSION: 4.5.2-clangup.1
-  BUILDER_IMAGE: ghcr.io/zhscn/clangup-builder:1
+  BUILDER_VERSION: "1"
 
 jobs:
   build:
@@ -65,7 +65,7 @@ jobs:
             -e CLANGUP_HOME=/tmp/clangup-home \
             -e CLANGUP_CACHE_HOME=/tmp/clangup-cache \
             -e CLANGUP_CONFIG_HOME=/tmp/clangup-config \
-            "$BUILDER_IMAGE" bash tools/cmake/build.sh
+            "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/clangup-builder:$BUILDER_VERSION" bash tools/cmake/build.sh
           docker run --rm -v "$PWD/out/stage:/verify:ro" "${{ matrix.verify_image }}" \
             bash -eu -c '
               for tool in cmake ctest cpack; do

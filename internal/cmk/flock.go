@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/zhscn/clangup/internal/filelock"
+	"github.com/buckmod/clangup/internal/filelock"
 )
 
 func unlockFile(lock *os.File) {

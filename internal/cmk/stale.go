@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zhscn/clangup/internal/cmk/fileapi"
+	"github.com/buckmod/clangup/internal/cmk/fileapi"
 )
 
 // cmk owns reconfiguration: configure injects CMAKE_SUPPRESS_REGENERATION,
