@@ -277,11 +277,11 @@ new file mode 100644
 +        } else {
 +            return Ok(None);
 +        };
-+        let plan = entry.strip_prefix("command ");
-+        if output.is_some() && plan.is_none() && group.is_none() {
++        let workflow = entry.strip_prefix("command ");
++        if output.is_some() && workflow.is_none() && group.is_none() {
 +            return Err(format!("[command_outputs] {key} requires a command entry"));
 +        }
-+        let label = plan.unwrap_or(entry);
++        let label = workflow.unwrap_or(entry);
 +        if !label
 +            .split_once("//")
 +            .is_some_and(|(cell, path)| !cell.is_empty() && path.contains(".bxl:"))
@@ -293,7 +293,7 @@ new file mode 100644
 +            ));
 +        }
 +        let tail = &args[pos + consumed..];
-+        if plan.is_some() && matches!(tail, [flag] if flag == "-h" || flag == "--help") {
++        if workflow.is_some() && matches!(tail, [flag] if flag == "-h" || flag == "--help") {
 +            return Ok(None);
 +        }
 +        let mut buck = vec!["bxl".to_owned()];
@@ -327,7 +327,7 @@ new file mode 100644
 +        args.extend(params);
 +        Ok(Some(ProjectCommand {
 +            group,
-+            plan: plan.is_some(),
++            workflow: workflow.is_some(),
 +            output: output.cloned(),
 +        }))
 +    }
@@ -430,7 +430,7 @@ diff --git a/app/buck2_client/src/commands/bxl.rs b/app/buck2_client/src/command
 +#[derive(Debug)]
 +pub struct ProjectCommand {
 +    pub group: Option<CommandGroup>,
-+    pub plan: bool,
++    pub workflow: bool,
 +    pub output: Option<String>,
 +}
 +
@@ -510,7 +510,7 @@ diff --git a/app/buck2_client/src/commands/bxl.rs b/app/buck2_client/src/command
 +            }
 +            match group.select(&events_ctx.step_stdout(), &mut request, &mut stdout) {
 +                Ok(Some(workflow)) if workflow || cmd.output.is_none() => {
-+                    cmd.plan = workflow;
++                    cmd.workflow = workflow;
 +                    events_ctx.discard_step();
 +                }
 +                Ok(Some(_)) => {
@@ -528,7 +528,7 @@ diff --git a/app/buck2_client/src/commands/bxl.rs b/app/buck2_client/src/command
 +            }
 +        }
 +        let result = if let Some(ProjectCommand {
-+            plan: true, output, ..
++            workflow: true, output, ..
 +        }) = project
 +        {
 +            let mut flow = match workflow::Workflow::start(
@@ -747,12 +747,8 @@ diff --git a/app/buck2_client/src/commands/workflow.rs b/app/buck2_client/src/co
 new file mode 100644
 --- /dev/null
 +++ b/app/buck2_client/src/commands/workflow.rs
-@@ -0,0 +1,306 @@
-+//! Client-owned effects for explicitly registered, multi-request BXL commands.
-+//! The first request returns a plan. The second produces the result or asks to
-+//! refresh the discovery files before running the same function again.
-+
-+use std::collections::BTreeMap;
+@@ -0,0 +1,287 @@
++//! Workspace commands can request temporary source cell bindings.
 +use std::fs;
 +use std::fs::File;
 +use std::io;
@@ -765,21 +761,6 @@ new file mode 100644
 +use buck2_cli_proto::ConfigOverride;
 +use buck2_cli_proto::config_override::ConfigType;
 +use serde::Deserialize;
-+
-+const RETRY: &[u8] = b"BUCK2_COMMAND_V1\n";
-+const MAX_STEPS: usize = 64;
-+
-+#[derive(Deserialize)]
-+#[serde(deny_unknown_fields)]
-+struct Plan {
-+    version: u32,
-+    bxl: String,
-+    #[serde(default)]
-+    args: Vec<String>,
-+    #[serde(default)]
-+    files: BTreeMap<String, String>,
-+    expect: Option<String>,
-+}
 +
 +fn invalid(msg: &str) -> io::Error {
 +    io::Error::new(io::ErrorKind::InvalidInput, msg)
@@ -876,12 +857,123 @@ new file mode 100644
 +    }
 +}
 +
++/// A provider may ask for one batch of temporary cells. Only the client
++/// serializes Buck configuration. Arbitrary sections and files are not inputs.
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Prepare {
++    digest: String,
++    imports: Vec<String>,
++    cells: std::collections::BTreeMap<String, Binding>,
++}
++
++#[derive(Deserialize)]
++#[serde(untagged, deny_unknown_fields)]
++enum Binding {
++    Alias {
++        alias: String,
++    },
++    Local {
++        path: String,
++    },
++    Git {
++        git: String,
++        commit: String,
++    },
++    Archive {
++        url: String,
++        sha256: String,
++        strip_prefix: Option<String>,
++    },
++}
++
++fn token(s: &str) -> bool {
++    !s.is_empty()
++        && !s.starts_with(['.', '-'])
++        && s.bytes()
++            .all(|x| x.is_ascii_alphanumeric() || b"_-.".contains(&x))
++}
++
++fn origin(s: &str, schemes: &[&str]) -> bool {
++    s.split_once("://")
++        .is_some_and(|(scheme, rest)| schemes.contains(&scheme) && !rest.is_empty())
++        && s.bytes()
++            .all(|x| x.is_ascii_alphanumeric() || b"-._~:/@%+".contains(&x))
++}
++
++fn hex(s: &str) -> bool {
++    s.bytes().all(|x| x.is_ascii_hexdigit())
++}
++
++impl Prepare {
++    fn config(&self, root: &Path, provider: &str) -> io::Result<tempfile::NamedTempFile> {
++        if !token(provider) || !self.imports.iter().all(|x| token(x)) || self.cells.is_empty() {
++            return Err(invalid("Invalid cell request"));
++        }
++        let mut tmp = tempfile::NamedTempFile::new()?;
++        let mut visible = self.imports.clone();
++        for (name, binding) in &self.cells {
++            if !name.starts_with("_cmd_") || !token(name) {
++                return Err(invalid("Invalid temporary cell name"));
++            }
++            let (kind, settings) = match binding {
++                Binding::Alias { alias } if token(alias) => {
++                    visible.push(format!("{name}={alias}"));
++                    continue;
++                }
++                Binding::Local { path } if path.split('/').all(token) => {
++                    file_path(root, path)?;
++                    writeln!(tmp, "[cells]\n{name} = {path}")?;
++                    visible.push(name.clone());
++                    continue;
++                }
++                Binding::Git { git, commit }
++                    if origin(git, &["file", "https", "ssh"])
++                        && matches!(commit.len(), 40 | 64)
++                        && hex(commit) =>
++                {
++                    let format = if commit.len() == 64 {
++                        "\nobject_format = sha256"
++                    } else {
++                        ""
++                    };
++                    (
++                        "git",
++                        format!("git_origin = {git}\ncommit_hash = {commit}{format}"),
++                    )
++                }
++                Binding::Archive {
++                    url,
++                    sha256,
++                    strip_prefix,
++                } if origin(url, &["http", "https"]) && sha256.len() == 64 && hex(sha256) => {
++                    let mut fields = format!("url = {url}\nsha256 = {sha256}");
++                    if let Some(prefix) = strip_prefix {
++                        if !prefix.split('/').all(token) {
++                            return Err(invalid("Invalid archive prefix"));
++                        }
++                        fields.push_str(&format!("\nstrip_prefix = {prefix}"));
++                    }
++                    ("archive", fields)
++                }
++                _ => return Err(invalid("Invalid temporary cell binding")),
++            };
++            visible.push(name.clone());
++            writeln!(
++                tmp,
++                "[cells]\n{name} = .buck2-commands/cells/{name}\n[external_cells]\n{name} = {kind}\n[external_cell_{name}]\n{settings}"
++            )?;
++        }
++        writeln!(tmp, "[cell_mappings]\n{provider} = {}", visible.join(","))?;
++        Ok(tmp)
++    }
++}
++
 +pub(super) struct Workflow {
 +    root: PathBuf,
 +    output: Option<Output>,
-+    plan: Option<Plan>,
-+    staged: bool,
-+    step: usize,
++    overlay: Option<tempfile::NamedTempFile>,
++    argv: Vec<String>,
 +}
 +
 +impl Workflow {
@@ -890,104 +982,18 @@ new file mode 100644
 +        name: Option<String>,
 +        req: &mut BxlRequest,
 +    ) -> io::Result<Self> {
++        let argv = std::mem::take(&mut req.bxl_args);
 +        let output = name.map(|n| Output::open(root, n)).transpose()?;
 +        req.bxl_args = vec![
 +            "--request".to_owned(),
-+            serde_json::json!({"argv": req.bxl_args, "max_version": 2}).to_string(),
++            serde_json::json!({"version":1,"argv":argv}).to_string(),
 +        ];
 +        Ok(Self {
 +            root: root.to_owned(),
 +            output,
-+            plan: None,
-+            staged: false,
-+            step: 0,
++            overlay: None,
++            argv,
 +        })
-+    }
-+
-+    fn stage(&mut self, req: &mut BxlRequest, plan: &Plan) -> io::Result<()> {
-+        if plan.files.values().map(String::len).sum::<usize>() > 64 * 1024 * 1024 {
-+            return Err(invalid("Command snapshot exceeds 64 MiB"));
-+        }
-+        if !plan.files.contains_key("config") {
-+            return Err(invalid("Expected command configuration"));
-+        }
-+        // Buck-out is excluded from source lookup. Publish a complete immutable
-+        // tree once so repeating the same query produces no watcher events.
-+        let cache = file_path(&self.root, ".buck2-commands")?;
-+        fs::create_dir_all(&cache)?;
-+        let digest = blake3::hash(&serde_json::to_vec(&plan.files)?).to_hex();
-+        let relative = format!(".buck2-commands/{digest}");
-+        let stage = file_path(&self.root, &relative)?;
-+        if !stage.try_exists()? {
-+            let pending = tempfile::Builder::new().prefix("new-").tempdir_in(&cache)?;
-+            for (name, text) in &plan.files {
-+                if name != "config"
-+                    && !(name.ends_with(".json")
-+                        || name.ends_with(".bzl")
-+                        || name.ends_with("/PACKAGE"))
-+                {
-+                    return Err(invalid("Unsupported command file"));
-+                }
-+                let path = file_path(pending.path(), name)?;
-+                fs::create_dir_all(path.parent().unwrap())?;
-+                let mut file = File::create_new(path)?;
-+                if name == "config" {
-+                    file.write_all(text.replace("__BUCK2_STAGE__", &relative).as_bytes())?;
-+                } else {
-+                    file.write_all(text.as_bytes())?;
-+                }
-+            }
-+            // A concurrent reader may have published the same snapshot.
-+            if let Err(e) = fs::rename(pending.path(), &stage) {
-+                if !stage.try_exists()? {
-+                    return Err(e);
-+                }
-+            } else {
-+                drop(pending.keep());
-+            }
-+        }
-+        // Revalidate the exact tree before loading executable Starlark from it.
-+        let mut seen = 0;
-+        for entry in walkdir::WalkDir::new(&stage).follow_root_links(false) {
-+            let entry = entry?;
-+            if entry.file_type().is_dir() {
-+                continue;
-+            }
-+            if !entry.file_type().is_file() {
-+                return Err(invalid("Invalid command cache entry"));
-+            }
-+            let name = entry.path().strip_prefix(&stage).unwrap().to_string_lossy();
-+            let text = plan
-+                .files
-+                .get(name.as_ref())
-+                .ok_or_else(|| invalid("Unexpected command cache entry"))?;
-+            let data = fs::read(entry.path())?;
-+            let matches = if name == "config" {
-+                data == text.replace("__BUCK2_STAGE__", &relative).as_bytes()
-+            } else {
-+                data == text.as_bytes()
-+            };
-+            if !matches {
-+                return Err(invalid(
-+                    "Command cache changed. Remove .buck2-commands and retry",
-+                ));
-+            }
-+            seen += 1;
-+        }
-+        if seen != plan.files.len() {
-+            return Err(invalid("Incomplete command cache"));
-+        }
-+        let context = req.context.as_mut().unwrap();
-+        if self.staged {
-+            context.config_overrides.pop();
-+        }
-+        context.config_overrides.push(ConfigOverride {
-+            config_type: ConfigType::File as i32,
-+            cell: None,
-+            config_override: stage.join("config").to_string_lossy().into_owned(),
-+        });
-+        self.staged = true;
-+        Ok(())
 +    }
 +
 +    pub(super) fn advance(
@@ -995,63 +1001,38 @@ new file mode 100644
 +        req: &mut BxlRequest,
 +        result: Vec<u8>,
 +    ) -> io::Result<Option<Vec<u8>>> {
-+        self.step += 1;
-+        let plan = match self.plan.take() {
-+            None => {
-+                let plan: Plan = serde_json::from_slice(&result)?;
-+                if !matches!(plan.version, 1 | 2)
-+                    || !plan.bxl.starts_with("//")
-+                    || !plan.bxl.contains(".bxl:")
-+                    || plan.bxl.contains("..")
-+                {
-+                    return Err(invalid(
-+                        "Expected a v1 or v2 plan with a cell-relative BXL function",
-+                    ));
-+                }
-+                if self.output.is_some() != plan.expect.is_some()
-+                    || plan.expect.as_deref() == Some("")
-+                {
-+                    return Err(invalid("Plan and [command_outputs] disagree"));
-+                }
-+                let (cell, _) = req.bxl_label.split_once("//").unwrap();
-+                req.bxl_label = format!("{}{}", cell, plan.bxl);
-+                req.bxl_args.clone_from(&plan.args);
-+                plan
++        if let Some(body) = result.strip_prefix(b"BUCK2_PREPARE_V1\n") {
++            if self.overlay.is_some() {
++                return Err(invalid("Only one cell request is allowed"));
 +            }
-+            Some(mut plan) => {
-+                if let Some(next) = result.strip_prefix(RETRY) {
-+                    let updates: BTreeMap<String, String> = serde_json::from_slice(next)?;
-+                    if !self.staged
-+                        || updates.is_empty()
-+                        || (plan.version == 1 && updates.contains_key("config"))
-+                        || self.step >= MAX_STEPS
-+                    {
-+                        return Err(invalid(
-+                            "Invalid command continuation or step limit exceeded",
-+                        ));
-+                    }
-+                    if updates.iter().all(|(k, v)| plan.files.get(k) == Some(v)) {
-+                        return Err(invalid("Command made no progress"));
-+                    }
-+                    plan.files.extend(updates);
-+                    plan
-+                } else {
-+                    if let (Some(output), Some(header)) = (&self.output, plan.expect) {
-+                        if !result.starts_with(header.as_bytes()) {
-+                            return Err(invalid("Unexpected lock format"));
-+                        }
-+                        output.install(&self.root, &result)?;
-+                        return Ok(Some(Vec::new()));
-+                    }
-+                    return Ok(Some(result));
-+                }
-+            }
-+        };
-+        if !plan.files.is_empty() {
-+            self.stage(req, &plan)?;
++            let plan: Prepare = serde_json::from_slice(body)?;
++            let (provider, _) = req
++                .bxl_label
++                .split_once("//")
++                .ok_or_else(|| invalid("Missing command provider"))?;
++            let tmp = plan.config(&self.root, provider)?;
++            req.context
++                .as_mut()
++                .unwrap()
++                .config_overrides
++                .push(ConfigOverride {
++                    config_type: ConfigType::File as i32,
++                    cell: None,
++                    config_override: tmp.path().to_string_lossy().into_owned(),
++                });
++            self.overlay = Some(tmp);
++            req.bxl_args[1] =
++                serde_json::json!({"version":1,"argv":self.argv,"digest":plan.digest}).to_string();
++            return Ok(None);
 +        }
-+        self.plan = Some(plan);
-+        Ok(None)
++        match (&self.output, result.strip_prefix(b"BUCK2_LOCK_V1\n")) {
++            (Some(out), Some(data)) if !data.is_empty() => {
++                out.install(&self.root, data)?;
++                Ok(Some(Vec::new()))
++            }
++            (None, None) => Ok(Some(result)),
++            _ => Err(invalid("Result and [command_outputs] disagree")),
++        }
 +    }
 +}
 diff --git a/app/buck2_client_ctx/src/events_ctx.rs b/app/buck2_client_ctx/src/events_ctx.rs
@@ -1266,3 +1247,73 @@ diff --git a/app/buck2_common/src/legacy_configs/cells.rs b/app/buck2_common/src
      /// Reading only the caller's row lets DICE reuse unrelated alias resolvers.
      pub(crate) fn configured_aliases(
          cells: &CellResolver,
+diff --git a/app/buck2_bxl/src/bxl/starlark_defs/context/fs.rs b/app/buck2_bxl/src/bxl/starlark_defs/context/fs.rs
+--- a/app/buck2_bxl/src/bxl/starlark_defs/context/fs.rs
++++ b/app/buck2_bxl/src/bxl/starlark_defs/context/fs.rs
+@@ -88,6 +88,66 @@
+ /// detect simple properties of artifacts, and source directories.
+ #[starlark_value(type = "bxl.Filesystem", no_freeze)]
+ impl<'v> StarlarkValue<'v> for BxlFilesystem<'v> {
++    /// Read UTF-8 metadata within a visible cell, independent of packages or execution platforms.
++    #[starlark(method)]
++    fn read_text(
++        this: &'v BxlFilesystem<'v>,
++        label: &str,
++        eval: &mut Evaluator<'v, '_, '_>,
++    ) -> starlark::Result<String> {
++        use buck2_common::dice::cells::HasCellResolver;
++        use buck2_core::pattern::parse_package::parse_cell_path;
++        use buck2_error::{ErrorTag, buck2_error};
++        Ok(this.ctx.via_dice(eval, |ctx| {
++            ctx.via(|dice| {
++                async {
++                    let aliases = dice.get_cell_alias_resolver(this.ctx.cell_name()).await?;
++                    let path = parse_cell_path(label, aliases)?;
++                    let cells = dice.get_cell_resolver().await?;
++                    if cells.get_cell_path(&cells.resolve_path(path)?) != path {
++                        return Err(buck2_error!(
++                            ErrorTag::Input,
++                            "Crosses a nested cell: {path}"
++                        ));
++                    }
++                    let mut parents = Vec::new();
++                    let mut dir = path.parent();
++                    while let Some(p) = dir {
++                        if p.path().is_empty() {
++                            break;
++                        }
++                        parents.push(p);
++                        dir = p.parent();
++                    }
++                    for p in parents.into_iter().rev() {
++                        if !matches!(
++                            DiceFileComputations::read_path_metadata_if_exists(dice, p).await?,
++                            Some(RawPathMetadata::Directory)
++                        ) {
++                            return Err(buck2_error!(
++                                ErrorTag::Input,
++                                "Missing or invalid directory {p}"
++                            ));
++                        }
++                    }
++                    if !matches!(
++                        DiceFileComputations::read_path_metadata_if_exists(dice, path).await?,
++                        Some(RawPathMetadata::File(_))
++                    ) {
++                        return Err(buck2_error!(
++                            ErrorTag::Input,
++                            "Missing or invalid file {path}"
++                        ));
++                    }
++                    DiceFileComputations::read_file_if_exists(dice, path)
++                        .await?
++                        .ok_or_else(|| buck2_error!(ErrorTag::Input, "Missing file {path}"))
++                }
++                .boxed_local()
++            })
++        })?)
++    }
++
+     /// Check if a path exists on disk, taking advantage of Buck's cached filesystem.
+     /// Takes in a literal, a source artifact (via `artifact`), or a `file_node`.
+     /// A symlink exists; what it points to is not consulted, so a path through a

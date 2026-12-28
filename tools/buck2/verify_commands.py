@@ -62,40 +62,43 @@ echo = bxl_main(impl = _echo, cli_args = {
 })
 
 def _plan(ctx):
-    argv = ctx.cli_args.request["argv"]
-    files = {"config": "[cells]\\nrecords = __BUCK2_STAGE__/data\\n",
-             "data/value.json": json.encode(argv)}
-    if argv == ["escape"]:
-        files["../bad.json"] = "bad"
-    ctx.output.print_json({
-        "version": ctx.cli_args.request["max_version"] if argv == ["discover"] else 1,
-        "bxl": "//final.bxl:run",
-        "files": files,
-        "expect": "# Example",
-    })
+    req = ctx.cli_args.request
+    if req["version"] != 1:
+        fail("Unexpected command version")
+    argv = req["argv"]
+    if "digest" not in req or argv == ["again"]:
+        path = "data" if argv != ["escape"] else "../bad"
+        ctx.output.print("BUCK2_PREPARE_V1")
+        ctx.output.print_json({
+            "imports": ["root"],
+            "cells": {"_cmd_records": {"path": path}},
+            "digest": "same",
+        })
+        return
+    if req["digest"] != "same":
+        fail("Changed request")
+    if argv == ["fail"]:
+        fail("Failed before commit")
+    if argv == ["hidden"]:
+        ctx.fs.read_text("private//value")
+    if argv == ["link"]:
+        ctx.fs.read_text("_cmd_records//link")
+    if argv == ["nested"]:
+        ctx.fs.read_text("root//private/value")
+    value = ctx.fs.read_text("_cmd_records//value")
+    ctx.output.print("BUCK2_LOCK_V1")
+    ctx.output.print("# Example")
+    ctx.output.print("[example]")
+    ctx.output.print("value = " + value)
+    ctx.output.print("args = " + json.encode(argv))
 
 plan = bxl_main(impl = _plan, cli_args = {"request": cli_args.json()})
 """)
-    (dependency / "final.bxl").write_text("""load("@records//:value.json", "value")
-
-_discovered = read_root_config("cells", "extra")
-
-def _run(ctx):
-    if value in [["discover"], ["frozen"]] and not _discovered:
-        ctx.output.print("BUCK2_COMMAND_V1")
-        ctx.output.print_json({"config": "[cells]\\nrecords = __BUCK2_STAGE__/data\\nextra = __BUCK2_STAGE__/extra\\n"})
-        return
-    if value == ["discover"] and "extra" not in ctx.audit().cell():
-        fail("Missing continuation cell")
-    if value == ["fail"]:
-        fail("Failed before commit")
-    ctx.output.print("# Example")
-    ctx.output.print("[example]")
-    ctx.output.print("args = " + json.encode(value))
-
-run = bxl_main(impl = _run, cli_args = {})
-""")
-
+    (root / "data").mkdir()
+    (root / "data/value").write_text("first")
+    (root / "private").mkdir()
+    (root / "private/value").write_text("hidden")
+    (root / "data/link").symlink_to(root / "private/value")
     def buck(*args, cwd=root, error=""):
         p = subprocess.run(
             [binary, *args],
@@ -131,7 +134,7 @@ run = bxl_main(impl = _run, cli_args = {})
         assert json.loads(echo.stdout) == ["two words", 1, "", "yes"]
         buck("inspect", "write", "discover", cwd=dependency)
         assert b"discover" in (root / ".buckconfig.d/inspect.lock").read_bytes()
-        buck("inspect", "denied", error="Plan and [command_outputs] disagree")
+        buck("inspect", "denied", error="Result and [command_outputs] disagree")
         buck("inspect", "missing", error="unrecognized subcommand")
         source = catalog.read_text()
         for entry in ("root//other.bxl:run", "//../other.bxl:run", "///other.bxl:run"):
@@ -173,8 +176,8 @@ run = bxl_main(impl = _run, cli_args = {})
         buck("tools", "echo", "-n", "ok", "--count", "bad", error="invalid value")
         buck("tools", "hidden", error="unrecognized subcommand")
         buck("tools", "invalid", error="Expected .buckconfig.d/NAME.lock")
-        buck("tools", "read", error="Plan and [command_outputs] disagree")
-        buck("tools", "record", "escape", error="Invalid command file path")
+        buck("tools", "read", error="Result and [command_outputs] disagree")
+        buck("tools", "record", "escape", error="Invalid temporary cell binding")
         lock = root / ".buckconfig.d/example.lock"
         assert not lock.exists()
         args = ["two words", "", "@target", "-m", "debug"]
@@ -186,8 +189,11 @@ run = bxl_main(impl = _run, cli_args = {})
             "[command_outputs]\ninspect.denied = .buckconfig.d/hidden.lock\n"
         )
         assert "from_lock" not in buck("--help").stdout
-        buck("inspect", "denied", error="Plan and [command_outputs] disagree")
-        buck("tools", "record", "frozen", error="Invalid command continuation")
+        buck("inspect", "denied", error="Result and [command_outputs] disagree")
+        buck("tools", "record", "again", error="Only one cell request")
+        buck("tools", "record", "nested", error="Crosses a nested cell")
+        buck("tools", "record", "hidden", error="unknown cell alias")
+        buck("tools", "record", "link", error="Missing or invalid file")
         buck("tools", "record", "discover")
         assert b"discover" in lock.read_bytes()
         buck("tools", "record", "--", *args)
@@ -195,9 +201,9 @@ run = bxl_main(impl = _run, cli_args = {})
         assert json.loads(original.split(b"args = ")[1]) == args
         inode = lock.stat().st_ino
         cache = root / ".buck2-commands"
-        before = set(cache.iterdir())
+        before = set(cache.glob("*"))
         buck("tools", "record", "--", *args)
-        assert lock.stat().st_ino == inode and set(cache.iterdir()) == before
+        assert lock.stat().st_ino == inode and set(cache.glob("*")) == before
         buck("tools", "record", "fail", error="Failed before commit")
         assert lock.read_bytes() == original
         fd = os.open(root, os.O_RDONLY)
@@ -207,14 +213,10 @@ run = bxl_main(impl = _run, cli_args = {})
         finally:
             os.close(fd)
         assert lock.read_bytes() == original
-        cached = next(
-            path / "data/value.json"
-            for path in before
-            if json.loads((path / "data/value.json").read_text()) == args
-        )
-        cached.write_text("[]")
-        buck("tools", "record", "--", *args, error="Command cache changed")
-        assert lock.read_bytes() == original
+        (root / "data/value").write_text("second")
+        buck("tools", "record", "--", *args)
+        assert b"value = second" in lock.read_bytes()
+        original = lock.read_bytes()
         lock.rename(root / "unrelated")
         lock.symlink_to(root / "unrelated")
         buck("tools", "record", error="Symlink in command path")
