@@ -90,7 +90,7 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 
 ### Buck2 projects
 
-Use the [Buckmod Git starter](https://github.com/buckmod/registry#create-a-git-workspace)
+Use the [Buckmod Git starter](https://github.com/buckmod/buckmod/blob/main/docs/workspaces.md#create-a-git-workspace)
 for a new project. It pins the build rules by commit and uses DotSlash
 to download the [patched Buck2 client](tools/buck2/README.md).
 The root registers `rules_cpp_toolchain` and can select a clangup compiler
