@@ -10,8 +10,11 @@ declaration (`module M:P;`) have different meanings. The extension or first occu
 Check the workspace's [rules_cppm](https://github.com/buckmod/rules_cppm) version and
 toolchain. In a Buckmod project the root declares `rules_cppm` in `MODULE.bzl`,
 registers `rules_cpp_toolchain` and can list `cpp_devtools` in `dev_deps`.
-Build a locked checkout directly. After changing dependencies, regenerate
-the lock and verify it with `./buck2 bxl buckmod//mod.bxl:check`.
+Build a locked checkout directly. After changing dependencies, run
+`./buck2 mod resolve` and `./buck2 mod check`. For a library that loads
+the starter's `PACKAGE`, declare `platform = ["prelude", "toolchains"]`
+in `module()`. Build an importer in a separate workspace to verify the
+public target and its cell mappings.
 
 - Use one `cxx_module` per named module, including its primary interface, partitions, and
   implementations. Set `module` when the target and module names differ. List sources in
@@ -25,12 +28,12 @@ the lock and verify it with `./buck2 bxl buckmod//mod.bxl:check`.
   compare the actual commands in `[compilation-database]`. Keep separate entries for
   different configurations of the same source.
 
-In a workspace with `cpp_devtools`, use explicit root labels in BXL.
+Use the starter's `cpp` commands with explicit root labels.
 
 ```sh
 ./buck2 build '//wire:wire[plan]' --show-output
-./buck2 bxl cpp_devtools//ide.bxl:compdb -m release -- --target root//app:app
-./buck2 bxl cpp_devtools//ide.bxl:impact -- --target root//app:app
+./buck2 cpp compdb -m release --target root//app:app
+./buck2 cpp impact --target root//app:app
 ```
 
 Read the JSON `path` returned by each BXL command. Use the complete
@@ -76,7 +79,7 @@ Use the same configuration for Clang semantic checks and compilation.
 With CMake, `cmk check --syntax -c Debug src/` selects translation units from the
 compilation database. With Buck2 and rules_cppm v0.7.0 or newer, use
 `./buck2 build '//app:app[check]'` for the application. To include dependencies,
-run `./buck2 bxl cpp_devtools//syntax.bxl:check -- --target root//app:app --deps true`
+run `./buck2 cpp syntax --target root//app:app --deps true`
 and inspect the returned list of failed targets.
 Both prepare imported BMIs. Build the application to verify linking.
 
