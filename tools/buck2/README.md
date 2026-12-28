@@ -5,17 +5,19 @@ An application can expose tools from its dependencies and keep the same
 short names when it changes providers. A library's own command registrations
 apply when a developer works on that library as the root.
 
-## Register a command
+## Delegate a command group
 
-Put command names and cell-qualified BXL labels in the root `.buckconfig`.
-A dot separates a group from its subcommand. For example, a workspace that
-pins `buckmod` during bootstrap and selects `cpp_devtools` in its lock can use
+The root assigns a local name to a provider's command catalog. A workspace
+can pin `buckmod` during bootstrap, select `cpp_devtools` through the lock
+and expose a separate toolchain command under the same group.
 
 ```ini
+[command_groups]
+mod = buckmod//catalog.bxl:commands
+cpp = cpp_devtools//commands.bxl:commands
+
 [commands]
-cpp.compdb = cpp_devtools//ide.bxl:compdb
-mod.resolve = command buckmod//commands.bxl:resolve
-mod.check = command buckmod//commands.bxl:check
+cpp.explain = cxx_rules//explain.bxl:explain
 
 [command_outputs]
 mod.resolve = .buckconfig.d/modules.lock
@@ -24,9 +26,11 @@ mod.resolve = .buckconfig.d/modules.lock
 The client reads root registrations before fetching cells. It also accepts
 root `.buckconfig.d/` fragments other than `*.lock` and local overrides in
 `.buckconfig.local`. Built-in commands and their aliases take precedence.
-The client resolves labels from the workspace root even when the caller
-works in a dependency directory. No recursive search of dependencies is
-needed for `buck2 --help`, group help or command names in `buck2 completion`.
+The client resolves labels through the root's build aliases, even when
+invoked in a dependency directory. An absent alias disables that provider.
+With strict mappings, a transitive cell's canonical CLI name alone cannot
+register commands. Removing `cpp_devtools` and resolving again leaves
+`cpp explain` available from the toolchain.
 
 ```sh
 ./buck2 mod --help
@@ -35,6 +39,36 @@ needed for `buck2 --help`, group help or command names in `buck2 completion`.
 ./buck2 cpp compdb --help
 ./buck2 cpp compdb -m release --target root//app:app --source-only true
 ```
+
+Top-level help and shell completion work before fetching cells. Group help
+and delegated commands use a BXL request to read the selected catalog.
+For pinned Git and archive providers the client caches names under
+`.buck2-commands/` for completion. The cache key includes the entry label
+and source pin. Dispatch always reads the catalog through Buck2.
+
+## Publish a catalog
+
+Expose a BXL function with no arguments. Keep it independent of the root
+manifest so users can ask for help before the project loads successfully.
+
+```python
+def _commands(ctx):
+    ctx.output.print_json({
+        "version": 1,
+        "commands": [
+            {"name": "graph", "entry": "//commands.bxl:graph",
+             "help": "Show the dependency graph", "workflow": True},
+        ],
+    })
+
+commands = bxl_main(impl = _commands, cli_args = {})
+```
+
+Each entry supplies a single subcommand name, a one-line description and a
+label relative to the provider cell. Use distinct names for catalog entries
+and explicit commands. The client rejects conflicting catalog entries.
+The optional `workflow` flag enables the staged protocol below. The root
+grants lock writes separately for each fully qualified command.
 
 A plain label runs one ordinary BXL request. Its function defines the typed
 arguments and leaf help, so asking for leaf help can fetch its cell. Buck2

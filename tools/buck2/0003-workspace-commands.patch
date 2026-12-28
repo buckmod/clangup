@@ -17,9 +17,9 @@ diff --git a/app/buck2/src/lib.rs b/app/buck2/src/lib.rs
  pub mod panic;
  pub mod process_context;
 +mod project_commands;
- 
+
  const AGENT_CONTEXT_ARG_ID: &str = "agent_context";
- 
+
 @@ -264,10 +265,27 @@
  pub fn exec(process: ProcessContext<'_>) -> ExitResult {
      let cwd = process.shared.working_dir.clone();
@@ -52,7 +52,7 @@ diff --git a/app/buck2/src/lib.rs b/app/buck2/src/lib.rs
 @@ -279,8 +297,7 @@
          expanded_argv: expanded_args,
      };
- 
+
 -    let clap = Opt::clap_command();
 -    let matches = match clap.try_get_matches_from(argv.expanded_argv.args()) {
 +    let matches = match cli.try_get_matches_from(argv.expanded_argv.args()) {
@@ -77,7 +77,7 @@ diff --git a/app/buck2/src/lib.rs b/app/buck2/src/lib.rs
 +            CommandKind::Completion(cmd) => {
 +                let cli = Opt::clap_command();
 +                let commands = project_commands::Registry::read(immediate_config, &cli);
-+                cmd.exec(commands.add_help(cli), matches, command_ctx)
++                cmd.exec(commands.add_completion(cli), matches, command_ctx)
 +            }
              CommandKind::Docs(cmd) => {
                  cmd.exec(Opt::clap_command(), matches, command_ctx, events_ctx)
@@ -86,13 +86,14 @@ diff --git a/app/buck2/src/project_commands.rs b/app/buck2/src/project_commands.
 new file mode 100644
 --- /dev/null
 +++ b/app/buck2/src/project_commands.rs
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,273 @@
 +//! Resolve command names from the root configuration before expanding @argfiles.
 +//! Looking up a name must work before the corresponding cell has been fetched.
 +
 +use std::collections::BTreeMap;
 +use std::collections::BTreeSet;
 +
++use buck2_client::commands::bxl::CommandGroup;
 +use buck2_client::commands::bxl::ProjectCommand;
 +use buck2_client_ctx::immediate_config::ImmediateConfigContext;
 +use buck2_common::legacy_configs::configs::LegacyBuckConfigLocation;
@@ -118,36 +119,87 @@ new file mode 100644
 +}
 +
 +#[derive(Default)]
-+pub(crate) struct Registry(BTreeMap<String, (String, Option<String>)>);
++pub(crate) struct Registry {
++    commands: BTreeMap<String, String>,
++    groups: BTreeMap<String, String>,
++    completions: BTreeMap<String, std::path::PathBuf>,
++    outputs: BTreeMap<String, String>,
++}
 +
 +impl Registry {
 +    pub fn read(ctx: &ImmediateConfigContext, cli: &Command) -> Self {
-+        let mut map = BTreeMap::new();
-+        if let Ok(root) = ctx.root_config()
-+            && let Some(commands) = root.get_section("commands")
-+        {
-+            let outputs = root.get_section("command_outputs");
-+            for (name, entry) in commands.iter() {
-+                let (group, sub) = name.split_once('.').unwrap_or((name, ""));
-+                if from_root(&entry)
-+                    && name.split('.').all(valid_word)
-+                    && !sub.contains('.')
-+                    && cli.find_subcommand(group).is_none()
++        let mut registry = Self::default();
++        let Ok(root) = ctx.root_config() else {
++            return registry;
++        };
++        for (section, entries) in [
++            ("commands", &mut registry.commands),
++            ("command_groups", &mut registry.groups),
++        ] {
++            let Some(values) = root.get_section(section) else {
++                continue;
++            };
++            for (name, entry) in values.iter() {
++                let group = name.split('.').next().unwrap();
++                if !from_root(&entry)
++                    || !name.split('.').all(valid_word)
++                    || name.matches('.').count() > usize::from(section == "commands")
++                    || cli.find_subcommand(group).is_some()
 +                {
-+                    let dst = outputs
-+                        .and_then(|s| s.get(name))
-+                        .filter(from_root)
-+                        .map(|v| v.as_str().to_owned());
-+                    map.insert(name.to_owned(), (entry.as_str().to_owned(), dst));
++                    continue;
++                }
++                let raw = entry.as_str();
++                let label = raw.strip_prefix("command ").unwrap_or(raw);
++                if section == "command_groups" && label != raw {
++                    continue;
++                }
++                let Some((alias, path)) = label.split_once("//") else {
++                    continue;
++                };
++                if alias.is_empty() {
++                    continue;
++                }
++                // Expand to the canonical name only after validating visibility. The CLI
++                // resolver also accepts transitive canonical names and prefers them to aliases.
++                let Some(cell) = ctx.workspace_provider(alias) else {
++                    continue;
++                };
++                if section == "command_groups"
++                    && let Some(source) = root.get_section(&format!("external_cell_{cell}"))
++                    && let Some(pin) = source.get("commit_hash").or_else(|| source.get("sha256"))
++                    && let Some(root) = ctx.workspace_root()
++                    && let Some(path) = CommandGroup::completion_path(root, label, pin.as_str())
++                {
++                    registry.completions.insert(name.to_owned(), path);
++                }
++                let prefix = if raw == label { "" } else { "command " };
++                entries.insert(name.to_owned(), format!("{prefix}{cell}//{path}"));
++            }
++        }
++        if let Some(outputs) = root.get_section("command_outputs") {
++            for (name, entry) in outputs.iter() {
++                if from_root(&entry) {
++                    registry
++                        .outputs
++                        .insert(name.to_owned(), entry.as_str().to_owned());
 +                }
 +            }
 +        }
-+        Self(map)
++        registry
++    }
++
++    pub fn add_completion(mut self, cli: Command) -> Command {
++        for (name, path) in self.completions.iter() {
++            for child in CommandGroup::cached_names(path) {
++                self.commands.entry(format!("{name}.{child}")).or_default();
++            }
++        }
++        self.add_help(cli)
 +    }
 +
 +    pub fn add_help(&self, mut cli: Command) -> Command {
 +        let mut groups = BTreeMap::<&str, BTreeSet<&str>>::new();
-+        for key in self.0.keys() {
++        for key in self.commands.keys().chain(self.groups.keys()) {
 +            let (name, sub) = key.split_once('.').unwrap_or((key, ""));
 +            let children = groups.entry(name).or_default();
 +            if !sub.is_empty() {
@@ -175,20 +227,58 @@ new file mode 100644
 +        args: &mut Vec<String>,
 +        pos: usize,
 +    ) -> Result<Option<ProjectCommand>, String> {
++        if args.get(pos).map(String::as_str) == Some("help")
++            && args
++                .get(pos + 1)
++                .is_some_and(|name| self.groups.contains_key(name))
++        {
++            args.remove(pos);
++            args.push("--help".to_owned());
++        }
 +        let Some(word) = args.get(pos) else {
 +            return Ok(None);
 +        };
 +        if !valid_word(word) {
 +            return Ok(None);
 +        }
-+        let pair = args.get(pos + 1).map(|sub| format!("{word}.{sub}"));
-+        let sub = pair.as_ref().filter(|k| self.0.contains_key(k.as_str()));
++        let next = args.get(pos + 1);
++        let pair = next.map(|sub| format!("{word}.{sub}"));
++        let sub = pair
++            .as_ref()
++            .filter(|k| self.commands.contains_key(k.as_str()));
 +        let key = sub.unwrap_or(word);
-+        let Some((entry, output)) = self.0.get(key) else {
++        let mut group = None;
++        let mut consumed = 1 + usize::from(sub.is_some());
++        let (entry, output) = if let Some(entry) = self.commands.get(key) {
++            (entry, self.outputs.get(key))
++        } else if let Some(entry) = self.groups.get(word) {
++            let child = match next.map(String::as_str) {
++                None | Some("-h" | "--help" | "help") => None,
++                Some(leaf) if valid_word(leaf) => Some(leaf.to_owned()),
++                _ => return Err(format!("Expected a subcommand for {word}")),
++            };
++            consumed += usize::from(next.is_some());
++            let prefix = format!("{word}.");
++            let extra = self
++                .commands
++                .keys()
++                .filter_map(|k| k.strip_prefix(&prefix).map(str::to_owned))
++                .collect();
++            let output = child
++                .as_ref()
++                .and_then(|leaf| self.outputs.get(&format!("{word}.{leaf}")));
++            group = Some(CommandGroup {
++                name: word.clone(),
++                child,
++                completions: self.completions.get(word).cloned(),
++                extra,
++            });
++            (entry, output)
++        } else {
 +            return Ok(None);
 +        };
 +        let plan = entry.strip_prefix("command ");
-+        if output.is_some() && plan.is_none() {
++        if output.is_some() && plan.is_none() && group.is_none() {
 +            return Err(format!("[command_outputs] {key} requires a command entry"));
 +        }
 +        let label = plan.unwrap_or(entry);
@@ -202,7 +292,7 @@ new file mode 100644
 +                "Expected a cell-qualified BXL label for [commands] {key}"
 +            ));
 +        }
-+        let tail = &args[pos + 1 + usize::from(sub.is_some())..];
++        let tail = &args[pos + consumed..];
 +        if plan.is_some() && matches!(tail, [flag] if flag == "-h" || flag == "--help") {
 +            return Ok(None);
 +        }
@@ -236,8 +326,9 @@ new file mode 100644
 +        args.push("--".to_owned());
 +        args.extend(params);
 +        Ok(Some(ProjectCommand {
++            group,
 +            plan: plan.is_some(),
-+            output: output.clone(),
++            output: output.cloned(),
 +        }))
 +    }
 +}
@@ -316,7 +407,7 @@ diff --git a/app/buck2_client/Cargo.toml b/app/buck2_client/Cargo.toml
 @@ -46,8 +48,5 @@
  uuid.workspace = true
  walkdir.workspace = true
- 
+
 -[dev-dependencies]
 -tempfile.workspace = true
 -
@@ -325,15 +416,20 @@ diff --git a/app/buck2_client/Cargo.toml b/app/buck2_client/Cargo.toml
 diff --git a/app/buck2_client/src/commands/bxl.rs b/app/buck2_client/src/commands/bxl.rs
 --- a/app/buck2_client/src/commands/bxl.rs
 +++ b/app/buck2_client/src/commands/bxl.rs
-@@ -35,9 +35,20 @@
+@@ -35,9 +35,25 @@
  use crate::commands::build::UploadsToProto;
  use crate::commands::build::print_build_result;
- 
+
++#[path = "group.rs"]
++mod group;
++pub use group::CommandGroup;
++
 +#[path = "workflow.rs"]
 +mod workflow;
 +
 +#[derive(Debug)]
 +pub struct ProjectCommand {
++    pub group: Option<CommandGroup>,
 +    pub plan: bool,
 +    pub output: Option<String>,
 +}
@@ -345,8 +441,8 @@ diff --git a/app/buck2_client/src/commands/bxl.rs b/app/buck2_client/src/command
 +    pub project: Option<ProjectCommand>,
      #[clap(flatten)]
      bxl_opts: BxlCommandOptions,
- 
-@@ -103,26 +114,66 @@
+
+@@ -103,26 +119,114 @@
          ctx: &mut ClientCommandContext<'_>,
          events_ctx: &mut EventsCtx,
      ) -> ExitResult {
@@ -386,7 +482,55 @@ diff --git a/app/buck2_client/src/commands/bxl.rs b/app/buck2_client/src/command
 +            print_stacktrace: ctx.verbosity.print_success_stderr(),
 +        };
 +        let mut stdout = Vec::new();
-+        let result = if let Some(ProjectCommand { plan: true, output }) = self.project {
++        let mut project = self.project;
++        if let Some(cmd) = &mut project
++            && let Some(group) = cmd.group.take()
++        {
++            let mut catalog = request.clone();
++            catalog.bxl_args.clear();
++            catalog.print_stacktrace = false;
++            events_ctx.begin_step();
++            let result = buckd
++                .with_flushing()
++                .bxl(
++                    catalog,
++                    events_ctx,
++                    ctx.console_interaction_stream(&self.common_ops.console_opts),
++                    &mut StdoutPartialResultHandler,
++                )
++                .await;
++            if !matches!(&result, Ok(CommandOutcome::Success(r)) if r.errors.is_empty()) {
++                events_ctx.end_steps().await?;
++                let response = result??;
++                print_build_result(
++                    &self.common_ops.console_opts.final_console(),
++                    &response.errors,
++                )?;
++                return ExitResult::from_command_result_errors(response.errors);
++            }
++            match group.select(&events_ctx.step_stdout(), &mut request, &mut stdout) {
++                Ok(Some(workflow)) if workflow || cmd.output.is_none() => {
++                    cmd.plan = workflow;
++                    events_ctx.discard_step();
++                }
++                Ok(Some(_)) => {
++                    events_ctx.end_steps().await?;
++                    return ExitResult::bail("Only workflow commands may have lock outputs");
++                }
++                Ok(None) => {
++                    events_ctx.end_steps().await?;
++                    return ExitResult::success().with_stdout(stdout);
++                }
++                Err(e) => {
++                    events_ctx.end_steps().await?;
++                    return ExitResult::bail(e);
++                }
++            }
++        }
++        let result = if let Some(ProjectCommand {
++            plan: true, output, ..
++        }) = project
++        {
 +            let mut flow = match workflow::Workflow::start(
 +                ctx.paths()?.project_root().root().as_ref(),
 +                output,
@@ -433,14 +577,172 @@ diff --git a/app/buck2_client/src/commands/bxl.rs b/app/buck2_client/src/command
          let success = match &result {
              Ok(CommandOutcome::Success(response)) => response.errors.is_empty(),
              _ => false,
-@@ -143,7 +194,6 @@
+@@ -143,7 +247,6 @@
          let response = result??;
- 
+
          print_build_result(&console, &response.errors)?;
 -        let mut stdout = Vec::new();
          if let Some(build_report) = response.serialized_build_report {
              stdout.extend(build_report.as_bytes());
              writeln!(&mut stdout)?;
+diff --git a/app/buck2_client/src/commands/group.rs b/app/buck2_client/src/commands/group.rs
+new file mode 100644
+--- /dev/null
++++ b/app/buck2_client/src/commands/group.rs
+@@ -0,0 +1,153 @@
++//! A root-delegated group describes its own BXL entries on first use.
++//! Only the root can grant a workflow a lock output.
++
++use super::workflow::file_path;
++use buck2_cli_proto::BxlRequest;
++use serde::Deserialize;
++use std::collections::BTreeMap;
++use std::fs;
++use std::io;
++use std::io::Write;
++use std::path::Path;
++use std::path::PathBuf;
++
++#[derive(Debug)]
++pub struct CommandGroup {
++    pub name: String,
++    pub child: Option<String>,
++    pub completions: Option<PathBuf>,
++    pub extra: Vec<String>,
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Catalog {
++    version: u32,
++    commands: Vec<Entry>,
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct Entry {
++    name: String,
++    entry: String,
++    help: String,
++    #[serde(default)]
++    workflow: bool,
++}
++
++fn word(value: &str) -> bool {
++    value.starts_with(|c: char| c.is_ascii_alphabetic())
++        && value
++            .bytes()
++            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
++}
++
++fn valid_entry(label: &str) -> bool {
++    let Some((path, function)) = label.strip_prefix("//").and_then(|s| s.split_once(':')) else {
++        return false;
++    };
++    word(function)
++        && !function.contains('-')
++        && path.ends_with(".bxl")
++        && path.split('/').all(|part| {
++            !matches!(part, "" | "." | "..")
++                && part
++                    .bytes()
++                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
++        })
++}
++
++impl CommandGroup {
++    // A completion hint contains only names. Dispatch always asks the provider.
++    pub fn completion_path(root: &Path, label: &str, pin: &str) -> Option<PathBuf> {
++        let digest = blake3::hash(format!("{label}\n{pin}").as_bytes());
++        file_path(root, &format!(".buck2-commands/names-{digest}")).ok()
++    }
++
++    pub fn cached_names(path: &Path) -> Vec<String> {
++        if !path.is_file() || !path.metadata().is_ok_and(|m| m.len() < 65536) {
++            return Vec::new();
++        }
++        fs::read_to_string(path)
++            .unwrap_or_default()
++            .lines()
++            .filter(|s| word(s) && *s != "help")
++            .map(str::to_owned)
++            .collect()
++    }
++
++    fn save_names(&self, entries: &BTreeMap<String, Entry>) -> io::Result<()> {
++        if let Some(path) = &self.completions {
++            let names = entries.keys().cloned().collect::<Vec<_>>();
++            if Self::cached_names(path) != names {
++                let dir = path.parent().unwrap();
++                fs::create_dir_all(dir)?;
++                let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
++                tmp.write_all(names.join("\n").as_bytes())?;
++                tmp.persist(path)?;
++            }
++        }
++        Ok(())
++    }
++
++    pub(super) fn select(
++        &self,
++        data: &[u8],
++        req: &mut BxlRequest,
++        stdout: &mut Vec<u8>,
++    ) -> io::Result<Option<bool>> {
++        let invalid = |s: String| io::Error::new(io::ErrorKind::InvalidData, s);
++        let catalog: Catalog = serde_json::from_slice(data)?;
++        if catalog.version != 1 {
++            return Err(invalid(format!(
++                "Unsupported command catalog version {}",
++                catalog.version
++            )));
++        }
++        let mut entries = BTreeMap::new();
++        for entry in catalog.commands {
++            let name = entry.name.clone();
++            if !word(&name)
++                || name == "help"
++                || !valid_entry(&entry.entry)
++                || entry.help.chars().any(char::is_control)
++            {
++                return Err(invalid(format!(
++                    "Invalid workspace command {}.{name}",
++                    self.name
++                )));
++            }
++            if self.extra.contains(&name) || entries.insert(name.clone(), entry).is_some() {
++                return Err(invalid(format!(
++                    "Duplicate workspace command {}.{name}",
++                    self.name
++                )));
++            }
++        }
++        drop(self.save_names(&entries));
++        let Some(child) = &self.child else {
++            writeln!(stdout, "Usage: buck2 {} <COMMAND>\n\nCommands:", self.name)?;
++            for entry in entries.values() {
++                writeln!(stdout, "  {:16} {}", entry.name, entry.help)?;
++            }
++            for name in &self.extra {
++                writeln!(stdout, "  {name}")?;
++            }
++            return Ok(None);
++        };
++        let entry = entries.get(child).ok_or_else(|| {
++            invalid(format!(
++                "unrecognized subcommand '{child}' for {}. Try '{} --help'",
++                self.name, self.name
++            ))
++        })?;
++        if entry.workflow && matches!(&req.bxl_args[..], [flag] if flag=="--help" || flag=="-h") {
++            writeln!(stdout, "{}", entry.help)?;
++            return Ok(None);
++        }
++        let (cell, _) = req.bxl_label.split_once("//").unwrap();
++        req.bxl_label = format!("{cell}{}", entry.entry);
++        Ok(Some(entry.workflow))
++    }
++}
 diff --git a/app/buck2_client/src/commands/workflow.rs b/app/buck2_client/src/commands/workflow.rs
 new file mode 100644
 --- /dev/null
@@ -483,7 +785,7 @@ new file mode 100644
 +    io::Error::new(io::ErrorKind::InvalidInput, msg)
 +}
 +
-+fn file_path(dir: &Path, name: &str) -> io::Result<PathBuf> {
++pub(super) fn file_path(dir: &Path, name: &str) -> io::Result<PathBuf> {
 +    let mut path = dir.to_owned();
 +    if name.is_empty() {
 +        return Err(invalid("Empty command file name"));
@@ -756,7 +1058,7 @@ diff --git a/app/buck2_client_ctx/src/events_ctx.rs b/app/buck2_client_ctx/src/e
 --- a/app/buck2_client_ctx/src/events_ctx.rs
 +++ b/app/buck2_client_ctx/src/events_ctx.rs
 @@ -124,6 +124,9 @@
- 
+
  impl PartialResultCtx<'_> {
      pub async fn stdout(&mut self, bytes: &[u8]) -> buck2_error::Result<()> {
 +        if let Some(step) = &mut self.inner.step {
@@ -785,7 +1087,7 @@ diff --git a/app/buck2_client_ctx/src/events_ctx.rs b/app/buck2_client_ctx/src/e
 @@ -497,8 +508,30 @@
      }
  }
- 
+
 +// A client command can issue several RPCs. Intermediate protocol bytes belong
 +// to the caller, while diagnostics and progress still reach the subscribers.
 +#[derive(Default)]
@@ -821,12 +1123,16 @@ diff --git a/app/buck2_client_ctx/src/events_ctx.rs b/app/buck2_client_ctx/src/e
              subscribers,
              recorder: recorder.map(Box::new),
              buck_log_dir: None,
-@@ -686,10 +720,30 @@
+@@ -686,10 +720,34 @@
              .await
      }
- 
+
 +    pub fn begin_step(&mut self) {
 +        self.step = Some(Step::default());
++    }
++
++    pub fn discard_step(&mut self) {
++        self.step = None;
 +    }
 +
 +    pub fn step_stdout(&mut self) -> Vec<u8> {
@@ -852,17 +1158,56 @@ diff --git a/app/buck2_client_ctx/src/events_ctx.rs b/app/buck2_client_ctx/src/e
          self.try_for_each_subscriber(|subscriber| subscriber.handle_command_result(result))
              .await
      }
-@@ -763,7 +817,9 @@
+@@ -763,7 +821,9 @@
      }
- 
+
      pub(crate) fn handle_stream_end(&mut self) {
 -        self.for_each_subscriber(|subscriber| subscriber.handle_stream_end());
 +        if self.step.is_none() {
 +            self.for_each_subscriber(|subscriber| subscriber.handle_stream_end());
 +        }
      }
- 
+
      pub(crate) fn handle_daemon_connection_failure(&mut self) {
+diff --git a/app/buck2_client_ctx/src/immediate_config.rs b/app/buck2_client_ctx/src/immediate_config.rs
+--- a/app/buck2_client_ctx/src/immediate_config.rs
++++ b/app/buck2_client_ctx/src/immediate_config.rs
+@@ -50,6 +50,7 @@
+ struct ImmediateConfigContextData {
+     cell_resolver: CellResolver,
+     cwd_cell_alias_resolver: CellAliasResolver,
++    workspace_aliases: Option<CellAliasResolver>,
+     // Config retained for deferred `DaemonStartupConfig` creation.
+     root_config: LegacyBuckConfig,
+     #[cfg(fbcode_build)]
+@@ -84,6 +85,7 @@
+             .unwrap_or(false);
+
+         Ok(Self {
++            workspace_aliases: cells.workspace_command_aliases()?,
+             cell_resolver: cells.cell_resolver,
+             cwd_cell_alias_resolver,
+             root_config: cells.root_config,
+@@ -279,6 +281,19 @@
+             .resolve(data.cell_resolver.resolve_path(path)?))
+     }
+
++    pub fn workspace_root(&self) -> Option<&std::path::Path> {
++        Some(self.data().ok()?.project_filesystem.root().as_ref())
++    }
++
++    pub fn workspace_provider(&self, alias: &str) -> Option<String> {
++        let data = self.data().ok()?;
++        let aliases = data
++            .workspace_aliases
++            .as_ref()
++            .unwrap_or_else(|| data.cell_resolver.root_cell_cell_alias_resolver());
++        Some(aliases.resolve(alias).ok()?.as_str().to_owned())
++    }
++
+     pub fn resolve_alias_to_path_in_cwd(
+         &self,
+         alias: &str,
 diff --git a/app/buck2_client_ctx/src/subscribers/simpleconsole.rs b/app/buck2_client_ctx/src/subscribers/simpleconsole.rs
 --- a/app/buck2_client_ctx/src/subscribers/simpleconsole.rs
 +++ b/app/buck2_client_ctx/src/subscribers/simpleconsole.rs
@@ -901,3 +1246,23 @@ diff --git a/app/buck2_client_ctx/src/subscribers/simpleconsole.rs b/app/buck2_c
          if cfg!(fbcode_build) {
              echo!(
                  "Buck UI: https://www.internalfb.com/buck2/{}",
+diff --git a/app/buck2_common/src/legacy_configs/cells.rs b/app/buck2_common/src/legacy_configs/cells.rs
+--- a/app/buck2_common/src/legacy_configs/cells.rs
++++ b/app/buck2_common/src/legacy_configs/cells.rs
+@@ -482,6 +482,16 @@
+         })
+     }
+
++    /// Workspace commands use the root's build aliases, even when invoked from a nested cell.
++    pub fn workspace_command_aliases(&self) -> buck2_error::Result<Option<CellAliasResolver>> {
++        Self::configured_aliases(
++            &self.cell_resolver,
++            self.cell_resolver.root_cell(),
++            &self.root_config,
++            AliasScope::Build,
++        )
++    }
++
+     /// Reading only the caller's row lets DICE reuse unrelated alias resolvers.
+     pub(crate) fn configured_aliases(
+         cells: &CellResolver,

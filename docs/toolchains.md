@@ -237,7 +237,7 @@ Only an installed host compiler can become the shell default. The first host com
 Use `clangup tool install <name>@<version>` to install versioned copies of `buck2`, `cmake`, `ninja`, or `cmk` alongside the tools on your `PATH`. The command prints the absolute path to the installed executable.
 
 ```sh
-clangup tool install buck2@2026-12-15-clangup.3
+clangup tool install buck2@2026-12-15-clangup.4
 clangup tool install cmk@0.10.0
 clangup tool install cmake@4.5.1
 clangup tool install cmake@4.5.2-clangup.1
@@ -253,7 +253,7 @@ Each selector must name an exact published package. For `cmk`, pass a numeric re
 
 | Tool | Example selector | Distribution |
 | --- | --- | --- |
-| `buck2` | `buck2@2026-12-15-clangup.3` | [Patched Buck2](../tools/README.md#patched-buck2) with HTTP archive cells, per-cell dependency mappings and [workspace commands](../tools/buck2/README.md) |
+| `buck2` | `buck2@2026-12-15-clangup.4` | [Patched Buck2](../tools/README.md#patched-buck2) with HTTP archive cells, per-cell dependency mappings and [workspace commands](../tools/buck2/README.md) |
 | `cmake` | `cmake@4.5.1` | Upstream Kitware release (includes `ctest`) |
 | `cmake` | `cmake@4.5.2-clangup.1` | [Patched CMake](cmake/cxx-modules.md#pair-interfaces-with-implementation-partitions) and `ctest` from clangup R2 (skips unused partition BMIs) |
 | `ninja` | `ninja@1.13.2` | Ninja from clangup R2 with statically linked libc++ on Linux |
@@ -266,7 +266,7 @@ Projects declaring `cmake.version` or `cmake.ninja` in `cmk.yaml` share this exa
 For a Buck2 project, you can pin the same release in the repository. Install DotSlash on each developer machine and CI runner. From the project root, download the launcher, inspect its three archive URLs and digests, then commit the executable file.
 
 ```sh
-curl -fsS https://dl.clangup.dev/tools/buck2/2026-12-15-clangup.3/buck2 -o buck2
+curl -fsS https://dl.clangup.dev/tools/buck2/2026-12-15-clangup.4/buck2 -o buck2
 chmod +x buck2
 ./buck2 --version
 ```
