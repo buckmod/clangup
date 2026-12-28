@@ -48,7 +48,7 @@ def _plan(ctx):
     if argv == ["escape"]:
         files["../bad.json"] = "bad"
     ctx.output.print_json({
-        "version": 1,
+        "version": ctx.cli_args.request["max_version"] if argv == ["discover"] else 1,
         "bxl": "//final.bxl:run",
         "files": files,
         "expect": "# Example",
@@ -58,7 +58,15 @@ plan = bxl_main(impl = _plan, cli_args = {"request": cli_args.json()})
 """)
     (dependency / "final.bxl").write_text("""load("@records//:value.json", "value")
 
+_discovered = read_root_config("cells", "extra")
+
 def _run(ctx):
+    if value in [["discover"], ["frozen"]] and not _discovered:
+        ctx.output.print("BUCK2_COMMAND_V1")
+        ctx.output.print_json({"config": "[cells]\\nrecords = __BUCK2_STAGE__/data\\nextra = __BUCK2_STAGE__/extra\\n"})
+        return
+    if value == ["discover"] and "extra" not in ctx.audit().cell():
+        fail("Missing continuation cell")
     if value == ["fail"]:
         fail("Failed before commit")
     ctx.output.print("# Example")
@@ -127,6 +135,10 @@ run = bxl_main(impl = _run, cli_args = {})
             "[commands]\nfrom_lock = dep//tool.bxl:echo\n"
         )
         assert "from_lock" not in buck("--help").stdout
+        buck("tools", "record", "frozen", error="Invalid command continuation")
+        buck("tools", "record", "discover")
+        assert b"discover" in lock.read_bytes()
+        buck("tools", "record", "--", *args)
         original = lock.read_bytes()
         assert json.loads(original.split(b"args = ")[1]) == args
         inode = lock.stat().st_ino
@@ -143,7 +155,11 @@ run = bxl_main(impl = _run, cli_args = {})
         finally:
             os.close(fd)
         assert lock.read_bytes() == original
-        cached = next(iter(before)) / "data/value.json"
+        cached = next(
+            path / "data/value.json"
+            for path in before
+            if json.loads((path / "data/value.json").read_text()) == args
+        )
         cached.write_text("[]")
         buck("tools", "record", "--", *args, error="Command cache changed")
         assert lock.read_bytes() == original
