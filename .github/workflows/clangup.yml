@@ -12,7 +12,6 @@ on:
       - tools/**
       - cmd/**
       - internal/**
-      - templates/**
       - distribution/**
       - go.mod
       - go.sum
@@ -28,7 +27,6 @@ on:
       - tools/**
       - cmd/**
       - internal/**
-      - templates/**
       - distribution/**
       - go.mod
       - go.sum

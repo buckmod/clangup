@@ -14,11 +14,11 @@ For task-oriented guides, see the [Documentation Index](README.md):
 
 `cmk.yaml` resides at the project root, declares `version: 1`, and rejects unknown fields (`KnownFields` strict decoding).
 
-For CMake projects, `cmk new` pins CMake `4.5.1` and Ninja `1.13.2`. `cmk init` leaves both versions commented out. The defaults in the tables below apply when a field is omitted.
+The [cmk-starter](https://github.com/buckmod/cmk-starter) Copier template pins CMake and Ninja by default. `cmk init` leaves both versions commented out. The defaults in the tables below apply when a field is omitted.
 
 ### Editor JSON Schema
 
-When generating `cmk.yaml`, `cmk init` and `cmk new` emit a `yaml-language-server` modeline on line 1:
+When generating `cmk.yaml`, `cmk init` and the Copier template emit a `yaml-language-server` modeline on line 1:
 
 ```yaml
 # yaml-language-server: $schema=https://dl.clangup.dev/schemas/cmk.schema.json
@@ -135,7 +135,7 @@ Choose `clang` or `gcc` per host, or use a mapping with `compiler` and optional 
 | `generator` | `string` | `"Ninja Multi-Config"` | CMake generator shared by every preset. Multi-config detection matches generators containing `Multi-Config`, starting with `Visual Studio`, or equal to `Xcode`. |
 | `default-preset` | `string` | `"default"` (or sole preset) | Preset selected when `-p/--preset` and `-b/--build` are omitted. Required when multiple presets exist without one named `default`. |
 | `default-configuration` | `string` | First entry in `configurations` (`"Debug"`) | Active configuration for multi-config presets when `-c/--config` is omitted. Disallowed with a single-config generator. |
-| `compile-commands` | `string` | `""` (`"default"` in `cmk init`/`new`) | Controls `./compile_commands.json` mirroring at the project root: `"default"`, `"none"`/`""` (disabled), or any configured configuration name (multi-config only). |
+| `compile-commands` | `string` | `""` (`"default"` in `cmk init` and the starter) | Controls `./compile_commands.json` mirroring at the project root: `"default"`, `"none"`/`""` (disabled), or any configured configuration name (multi-config only). |
 | `user-presets` | `bool` | `true` | Emit or merge `CMakeUserPresets.json` (`cmk-<preset>`) in the project root during configure. |
 | `launcher` | `string` | `""` | Compiler launcher (`ccache` or `sccache`) injected as `CMAKE_<LANG>_COMPILER_LAUNCHER` if found on `PATH`. |
 | `variables` | `map<string, scalar>` | `{}` | Cache variables passed as `-D<NAME>=<VALUE>` (`bool` maps to `ON`/`OFF`). Supports `${VAR}` expansion. |
@@ -363,10 +363,9 @@ Exports are collected in dependency name order before project, preset, and CLI a
 
 ### `cmk` commands
 
-#### Project creation, configuration & builds
+#### Project configuration and builds
 
 - **`cmk toolchain <compiler> [--runtime <selector>] [--target <triple>] [--sysroot <selector>] [--linkage static|shared]`** — Prepare a standalone compiler directory and print its path. See [CMake and recipe entry points](toolchains.md#cmake-and-recipe-entry-points).
-- **`cmk new <name> [-y|--yes] [--toolchain <sel|system>] [--runtime <selector>] [--linkage static|shared] [--launcher <ccache|sccache|none>] [--asan[=false] | --configs <list>] [--modules]`** (`n`) — Create a C++23 CMake project (pins CMake `4.5.1` and Ninja `1.13.2`; `--asan` defaults to `true`). `--configs` accepts comma-separated `asan`, `ubsan`, `tsan`, `fuzz`, `hardening`, or `none`. `--modules` generates a static module library, an app and [CTest targets](cmake/cxx-modules.md#testing-module-code) for inline mtest cases in Debug and Asan and an API test in every configuration. The module starter requires CMake 3.30+.
 - **`cmk init [-f|--force] [-y|--yes] [--toolchain <sel|system>] [--runtime <selector>] [--linkage static|shared] [--launcher <ccache|sccache|none>] [--asan] [--gitignore]`** — Generate `cmk.yaml` in an existing CMake project (`--asan` defaults to `false`; leaves `cmake.version`/`cmake.ninja` commented out).
 - **`cmk config [-p <preset> | -b <dir>] [--fresh | --if-stale] [-- <cmake-args...>]`** (`c`) — Configure a managed CMake build tree (`--if-stale` rejects extra CMake arguments; hidden alias `cmk ensure-configured` exists for tooling).
 - **`cmk build [target...] [-t|--target <t>]... [--clean-first] [-i|--interactive] [-- <tool-args...>]`** (`b`) — Build targets.
@@ -473,8 +472,6 @@ Removed releases listed under `components.<component>.deleted` report `release_d
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CMK_TEMPLATE_DIR` | Unset | Use a local [template tree](../templates/README.md) for `cmk new`. This bypasses the R2 template cache. |
-| `CMK_TEMPLATE_TTL` | `24h` | Lifetime of the template index in `$CLANGUP_HOME/templates/v1/`. Use a non-negative Go duration such as `30m` or `48h`. Set `0` to check R2 on every `cmk new`. An unchanged digest reuses the installed files. |
 | `CMK_STORE_DIR` | `$XDG_DATA_HOME/cmk/store` or `~/.local/share/cmk/store` | Content-addressed dependency store (`<name>-<stamp16>`), `.locks/`, and mutable `dev/` entries |
 | `CMK_CACHE_DIR` | `$XDG_CACHE_HOME/cmk` or `~/.cache/cmk` | Downloaded archives under `downloads/` and generated compiler adapters under `toolchains/` |
 | `CMK_DEFAULT_JOBS` | `max(NumCPU - 1, 1)` | Default parallelism when `-j/--jobs` is omitted |

@@ -37,17 +37,17 @@ See [Managing toolchains](docs/toolchains.md) for host requirements, Linux cross
 
 ### 2. Start a CMake project
 
+Use Git and [uv](https://docs.astral.sh/uv/) to create a C++23 project from [cmk-starter](https://github.com/buckmod/cmk-starter). Select managed Clang to build with LLVM libc++.
+
 ```sh
-cmk new hello --toolchain clang --runtime libcxx --asan
+uvx copier copy --defaults -d toolchain=clang gh:buckmod/cmk-starter hello
 cd hello
 cmk run
 cmk run -c Asan
 cmk test
 ```
 
-On first use, `cmk new` downloads the [CMake templates](templates/README.md) from R2. The shared index stays fresh for 24 hours by default (`CMK_TEMPLATE_TTL`).
-
-New CMake projects pin CMake `4.5.1` and Ninja `1.13.2` in `cmk.yaml`. The first configure downloads and verifies both tools and records their SHA-256 digests in `cmk.lock` (commit both files). Pass `--modules` to scaffold a C++23 named module library, application, and CTest suite.
+Add `-d modules=true` before the template URL for a named module library, an application and a CTest suite. The first configure installs the pinned CMake and Ninja versions and records their checksums in `cmk.lock`. Commit the lock and `.copier-answers.yml` with the project.
 
 For an existing CMake repository, generate `cmk.yaml` with `cmk init`, or run `cmk build`, `run`, `test`, `tu`, `fmt`, and `lint` directly against an already-configured build tree without `cmk.yaml`.
 
@@ -83,7 +83,7 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 
 ### CMake projects (`cmk`)
 
-- **[Daily CMake workflow](docs/cmake/workflow.md)** — `cmk new`/`init`, foreign CMake trees, presets vs. multi-config sanitizers, auto-reconfigure, `build`/`run`/`test`/`install`/`tu`, `fmt`/`lint`, `ccache`, `env`/`shell`, IDE setup, and `cmk doctor`.
+- **[Daily CMake workflow](docs/cmake/workflow.md)** — Copier and `cmk init`, foreign CMake trees, presets vs. multi-config sanitizers, auto-reconfigure, `build`/`run`/`test`/`install`/`tu`, `fmt`/`lint`, `ccache`, `env`/`shell`, IDE setup, and `cmk doctor`.
 - **[C++20 and C++23 modules](docs/cmake/cxx-modules.md)** — `import std;` with CMake 4.5+, patched CMake (`4.5.2-clangup.1`), `CmkModules.cmake`, static layout & graph checks (`cmk modules check`), `cmk prepare`, and exporting modular libraries.
 - **[External dependency store & recipes](docs/cmake/dependencies.md)** — `FetchContent` vs. `cmk` recipes, content-addressed caching, patches, `cmk dev` local overlays, `.cmk-exports`, `pkg-config`, and prerequisite ordering (`needs`).
 - **[In-tree Rust crates](docs/cmake/rust.md)** — Exposing Cargo `staticlib` crates as CMake `find_package()` targets, `cxxbridge`/`cbindgen` headers, LTO, and calling Rust from C++ modules.
@@ -104,7 +104,7 @@ checks. Build a locked checkout directly with its `./buck2` launcher.
 - **[Release policy](docs/releases.md)** — 1.x public interface guarantees, trying prereleases, checksum/attestation verification, and release publishing.
 - **[Linux libc++ module manifest](docs/internals/linux-libcxx-module-manifest.md)** — How `clangup` pairs static libc++ with its `libc++.modules.json` manifest on Linux.
 - **[Build configurations across C++ dependencies](docs/internals/cxx-build-configurations.md)** — Design notes comparing multi-configuration dependency graphs across Bazel, Cargo, CMake 4.5, `cmk`, and Buck2.
-- **Maintainer guides**: [Building toolchain components](distribution/README.md) · [Buck2, CMake and Ninja packages](tools/README.md) · [Docker builder & seed images](docker/clangup-seed/README.md) · [Project templates](templates/README.md).
+- **Maintainer guides**: [Building toolchain components](distribution/README.md) · [Buck2, CMake and Ninja packages](tools/README.md) · [Docker builder & seed images](docker/clangup-seed/README.md) · [cmk-starter](https://github.com/buckmod/cmk-starter).
 
 ## License
 

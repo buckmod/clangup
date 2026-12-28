@@ -17,14 +17,14 @@ use the docs from the revision being edited.
 
 ## Project operations
 
-`cmk new` uses the shared template cache in `$CLANGUP_HOME/templates/v1/`.
-The first run downloads from R2. The index stays fresh for 24 hours by default.
-Set `CMK_TEMPLATE_TTL` to a duration such as `30m` or `48h`, or use `0` to
-refresh the index on every creation. An unchanged digest reuses the installed files.
-If a refresh fails offline, cmk warns and reuses the installed tree.
-Use `CMK_TEMPLATE_DIR` for a trusted local template tree.
+Create projects with Git, uv and the [Copier starter](https://github.com/buckmod/cmk-starter).
+For a C++23 executable, run `uvx copier copy --defaults gh:buckmod/cmk-starter myapp`.
+Add `-d modules=true` before the template URL for a module library. Omit
+`--defaults` to ask about toolchains, launchers and build configurations.
+Commit `.copier-answers.yml` and `cmk.lock` with the project. Use
+`uvx copier update` from a clean checkout to merge template updates.
 
-- Use `cmk new <name> -y` for a new project or `cmk init` to adopt an existing
+- Use `cmk init` to adopt an existing
   project when requested. In scripts, pass the executable target explicitly,
   as in `cmk run myapp -- --help`. Multiple executables trigger a picker
   that requires fzf and a terminal.
@@ -91,13 +91,12 @@ and `cmk lint src app tests`. Outside Git, `--all` walks the workspace.
 
 ## C++ modules
 
-For a new module project, use `cmk new myapp --modules -y` (CMake 3.30+).
+The module layout needs CMake 3.30 or later.
 From `myapp/`, run `cmk run myapp`, `cmk test` and `cmk test -c Release`.
 The static library owns `src/`. Its application and public API test are
 ordinary consumers. Keep `tests/greet_test.cc` active in every configuration.
 
-The CMake
-starter uses `add_subdirectory(vendor/mtest EXCLUDE_FROM_ALL)` and
+The starter uses `add_subdirectory(vendor/mtest EXCLUDE_FROM_ALL)` and
 `mtest_add_module(myapp_lib myapp CONFIGURATIONS Debug Asan)` under
 `if(BUILD_TESTING)`. Pass the static target followed by the C++ module
 name. Guard the header, import and inline cases with `ENABLE_TEST`.
@@ -188,8 +187,7 @@ Selected clangup toolchains resolve and install through cmk's in-process Go API;
 the `clangup` executable is not required on `PATH`. For manual component discovery,
 use `clangup list --remote [component]`.
 
-Use `cmk new app --toolchain clang --runtime libcxx` to generate a managed
-LLVM configuration. For Linux cross builds, set `target`, `runtime: libcxx`
+Pass `-d toolchain=clang` to Copier for a managed LLVM configuration. For Linux cross builds, set `target`, `runtime: libcxx`
 and the matching `sysroot` in the host's compiler mapping. For x86-64, use
 `el7` for glibc 2.17 or `el8` for glibc 2.28. ARM64 uses `el8` for glibc.
 Use `musl` on either architecture for musl.
@@ -201,7 +199,7 @@ with a previous binary.
 
 Linux Clang with libc++ defaults to `linkage: static`. Native GCC uses its
 bundled libstdc++ and libgcc and defaults to `shared`. Select static GCC
-libraries with `cmk new app --toolchain gcc --linkage static` or set
+libraries with Copier options `-d toolchain=gcc -d linkage=static` or set
 `toolchain.linux` to `{compiler: gcc, linkage: static}`.
 
 Use `clangup config` for JSON with real compiler paths and separate compile
@@ -264,9 +262,10 @@ that share dependencies.
 
 ## Developing cmk
 
-Maintain CMake starters under `templates/`. Set `CMK_TEMPLATE_DIR="$PWD/templates"`
-at the repository root to try local changes with `cmk new`. The main branch
-publishes templates independently of CLI releases.
+Maintain the Copier questions, generated layouts and project lifecycle tests
+in `buckmod/cmk-starter`. Run `.github/test-starter.sh` there with the
+candidate cmk on `PATH`. Compare the bundled helper with `cmk modules cmake`
+when changing module discovery.
 
 Run development commands from the root of the clangup repository. The
 implementation lives in `internal/cmk` and the entry point in `cmd/cmk`.
@@ -283,12 +282,11 @@ Build-tree state lives in `.cmk/injection.json` and `.cmk/lock` under the tree.
 Multi-config database filtering checks `CMAKE_INTDIR` first, then object output
 paths relative to each entry's directory. Preserve this distinction when editing
 it: parent directories named `Debug` or `Release` must not select a configuration.
-For module helpers and scaffolding, exercise the generated project and
-standalone CMake builds with Clang, clang-scan-deps, CMake and Ninja.
+For module helpers, exercise standalone CMake builds with Clang, clang-scan-deps, CMake and Ninja.
 Check the verbose output for skipped tests.
 
 ```sh
-go test -tags integration ./internal/cmk -run 'TestIntegration(NewModules|CmkModules|ModuleRoot)' -count=1 -v
+go test -tags integration ./internal/cmk -run 'TestIntegration(CmkModules|ModuleRoot)' -count=1 -v
 ```
 
 When changing module lint, test on a clean Ninja tree. A path in `.modmap`

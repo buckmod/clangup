@@ -15,34 +15,33 @@
 
 ### Create a new C++23 project
 
-`cmk new` scaffolds `CMakeLists.txt`, `cmk.yaml`, `src/main.cc`, `.clang-format`, `.clang-tidy`, `.gitignore`, and initializes a Git repository. It detects installed `clangup` toolchains and `ccache`/`sccache` automatically, and enables an `Asan` configuration by default (`--asan` defaults to `true` on `cmk new`):
+[Copier](https://copier.readthedocs.io/) renders [cmk-starter](https://github.com/buckmod/cmk-starter). Install Git, uv and cmk. The default project uses the system C++23 compiler, a single executable and a CTest smoke test. Pass `-d toolchain=clang` to select managed Clang with libc++.
 
 ```sh
-cmk new myapp
+uvx copier copy --defaults gh:buckmod/cmk-starter myapp
 cd myapp
 cmk run
 cmk test
 cmk run -c Asan
 ```
 
-The first `cmk new` downloads the [project templates](../../templates/README.md) from R2. The index is cached for 24 hours by default. Set `CMK_TEMPLATE_TTL=0` to check for updates on every creation. If a refresh cannot reach R2, cmk can reuse an installed template. To create a project offline on a new machine, set `CMK_TEMPLATE_DIR` to a local copy of the template tree. `cmk init` only generates configuration and needs no template download.
-
-New projects pin `cmake.version: "4.5.1"` and `cmake.ninja: "1.13.2"` in `cmk.yaml`. The first configure downloads missing tools, verifies their SHA-256 digests, and records them per platform in `cmk.lock`. Commit both `cmk.yaml` and `cmk.lock`. Remove either version field to use that tool from `PATH`.
-
-For non-interactive scripts, pass `-y` and explicit flags. Use `--configs` to combine any of `asan`, `ubsan`, `tsan`, `fuzz`, `hardening` (applies libc++ `_LIBCPP_HARDENING_MODE_{DEBUG,FAST}` or libstdc++ `_GLIBCXX_ASSERTIONS` based on the toolchain), or `none`:
+Use `-d modules=true` to generate a library, an application and [module tests](cxx-modules.md#testing-module-code). This example uses the managed GCC toolchain on Linux and links libstdc++ statically.
 
 ```sh
-cmk new myapp -y
-cmk new myapp --toolchain clang --runtime libcxx --configs asan,tsan,hardening
-cmk new myapp --toolchain clang --runtime libcxx --launcher ccache --asan=false
-cmk new myapp --toolchain gcc --linkage static
+uvx copier copy --defaults -d modules=true -d toolchain=gcc -d linkage=static gh:buckmod/cmk-starter demo
+cd demo
+cmk run demo
+cmk test
+cmk test -c Release
 ```
 
-> Pass `--modules` to scaffold a C++23 named module library (`src/`), application (`app/`), inline mtest cases and a public API test (`tests/`). Run `cmk test` for both suites in Debug and `cmk test -c Release` for the API test. See [testing module code](cxx-modules.md#testing-module-code).
+Omit `--defaults` to choose the compiler launcher, sanitizer configurations and standard library checks interactively. Use `-d managed_tools=false` for CMake and Ninja on `PATH`. The default pins both in `cmk.yaml` and records their digests in `cmk.lock` on first configure.
+
+Initialize Git if needed and commit the project, including `.copier-answers.yml` and `cmk.lock`. Run `uvx copier update` from a clean checkout to merge changes from a newer template tag. Review the diff and rerun the build and tests before committing.
 
 ### Adopt an existing CMake repository
 
-Run `cmk init` from the project root to generate `cmk.yaml` using host and repository detection. Unlike `cmk new`, `cmk init` leaves `cmake.version` and `cmake.ninja` commented out (so existing `PATH` tools keep working until you opt in) and defaults `--asan` to `false`:
+Run `cmk init` from the project root to generate `cmk.yaml` using host and repository detection. It keeps CMake and Ninja on `PATH` and defaults `--asan` to `false`.
 
 ```sh
 cmk init

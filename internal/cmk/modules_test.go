@@ -239,85 +239,6 @@ func TestModulesCMakeCommand(t *testing.T) {
 	}
 }
 
-func TestNewModulesScaffold(t *testing.T) {
-	parent := t.TempDir()
-	stubInitDetection(t, nil, "")
-	t.Chdir(parent)
-
-	var out, errBuf bytes.Buffer
-	code := Run([]string{"new", "my-app", "--modules", "-y", "--toolchain", "system", "--launcher", "none"}, &out, &errBuf, "test")
-	if code != 0 {
-		t.Fatalf("cmk new --modules exited %d: %s", code, errBuf.String())
-	}
-
-	if !strings.Contains(errBuf.String(), "cd my-app && cmk run my-app\n") {
-		t.Fatalf("missing primary target in run hint: %s", errBuf.String())
-	}
-	proj := filepath.Join(parent, "my-app")
-	for _, rel := range []string{
-		"CMakeLists.txt",
-		"cmk.yaml",
-		"cmake/CmkModules.cmake",
-		"src/mod.cppm",
-		"src/greet.cppm",
-		"src/greet.cc",
-		"app/main.cc",
-		"tests/greet_test.cc",
-		"vendor/mtest/CMakeLists.txt",
-		"vendor/mtest/cmake/mtest.cmake",
-		"vendor/mtest/include/mtest/mtest.h",
-		"vendor/mtest/include/mtest/detail/section.h",
-		"vendor/mtest/include/mtest/detail/process.h",
-		"vendor/mtest/src/main.cc",
-		"vendor/mtest/src/mtest.cppm",
-		"vendor/mtest/src/runner.cc",
-	} {
-		if _, err := os.Stat(filepath.Join(proj, rel)); err != nil {
-			t.Errorf("missing scaffolded file %s: %v", rel, err)
-		}
-	}
-	if _, err := os.Stat(filepath.Join(proj, "vendor/mtest/BUCK")); !os.IsNotExist(err) {
-		t.Fatal("CMake project should only receive the CMake adapter")
-	}
-	if data, err := os.ReadFile(filepath.Join(proj, ".clang-format-ignore")); err != nil || string(data) != "vendor/mtest/**\n" {
-		t.Fatalf("format ignores: %q, %v", data, err)
-	}
-	if cfg, _, err := loadConfig(proj); err != nil || !eqStrings(cfg.Lint.Ignore, []string{"vendor/mtest/**"}) {
-		t.Fatalf("expected lint to ignore vendored mtest sources: %v", err)
-	}
-	modContent, err := os.ReadFile(filepath.Join(proj, "src/mod.cppm"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(modContent), "export module my_app;") {
-		t.Fatalf("expected sanitized module identifier my_app in src/mod.cppm, got:\n%s", string(modContent))
-	}
-
-	// Static check with --strict-names must pass cleanly on the scaffolded library.
-	t.Chdir(proj)
-	out.Reset()
-	errBuf.Reset()
-	if code := Run([]string{"modules", "check", "--strict-names", "--module", "my_app", "src"}, &out, &errBuf, "test"); code != 0 {
-		t.Fatalf("cmk modules check on scaffolded project exited %d:\nstdout:\n%s\nstderr:\n%s", code, out.String(), errBuf.String())
-	}
-}
-
-func TestNewModulesMtestName(t *testing.T) {
-	t.Chdir(t.TempDir())
-	stubInitDetection(t, nil, "")
-	var out bytes.Buffer
-	if code := Run([]string{"new", "mtest", "--modules", "-y"}, &out, &out, "test"); code != 0 {
-		t.Fatal(out.String())
-	}
-	if !strings.Contains(out.String(), "cd mtest && cmk run mtest_app") {
-		t.Fatal(out.String())
-	}
-	data, err := os.ReadFile("mtest/src/mod.cppm")
-	if err != nil || !bytes.Contains(data, []byte("export module mtest_app;")) {
-		t.Fatalf("module name conflicts with the test framework: %s %v", data, err)
-	}
-}
-
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
@@ -454,5 +375,53 @@ func TestModuleTreeUsesSelectedConfigurationAndFileBase(t *testing.T) {
 	var out, stderr bytes.Buffer
 	if code := Run([]string{"modules", "check", "-c", "Missing"}, &out, &stderr, "test"); code != 2 || strings.Contains(out.String(), "module check clean") {
 		t.Fatalf("explicit configuration fell back to src/: %d %s %s", code, &out, &stderr)
+	}
+}
+
+func TestModuleSyntheticBMIUsesLibraryVisibility(t *testing.T) {
+	root := t.TempDir()
+	build := filepath.Join(root, "build")
+	reply := filepath.Join(build, ".cmake/api/v1/reply")
+	if err := os.MkdirAll(reply, 0755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(root, "core.cppm"), "export module core;")
+	write(filepath.Join(root, "main.cc"), "import core;")
+	write(filepath.Join(reply, "index-1.json"), `{"reply":{"codemodel-v2":{"jsonFile":"model.json"}}}`)
+	write(filepath.Join(reply, "model.json"), `{
+	  "version":{"major":2,"minor":9},
+	  "paths":{"source":`+jsonString(root)+`,"build":`+jsonString(build)+`},
+	  "configurations":[{"name":"Debug","targets":[
+	    {"id":"app","name":"app","jsonFile":"app.json"},
+	    {"id":"bmi","name":"core@synth_123","jsonFile":"bmi.json"},
+	    {"id":"lib","name":"core","jsonFile":"lib.json"}
+	  ]}]
+	}`)
+	const unit = `"sources":[{"path":"core.cppm","fileSetIndex":0}]`
+	write(filepath.Join(reply, "bmi.json"), `{"id":"bmi","name":"core@synth_123","type":"INTERFACE_LIBRARY","fileSets":[{"type":"CXX_MODULES","visibility":"PUBLIC"}],`+unit+`}`)
+	var opts moduleCheckOptions
+	opts.StrictNames = true
+	for _, deps := range []string{`[{"id":"bmi"},{"id":"lib"}]`, `[{"id":"bmi"}]`} {
+		write(filepath.Join(reply, "app.json"), `{"id":"app","name":"app","compileDependencies":`+deps+`,"compileGroups":[{"language":"CXX"}],"sources":[{"path":"main.cc","compileGroupIndex":0}]}`)
+		for _, visibility := range []string{"PUBLIC", "PRIVATE"} {
+			write(filepath.Join(reply, "lib.json"), `{"id":"lib","name":"core","type":"STATIC_LIBRARY","fileSets":[{"type":"CXX_MODULES","visibility":"`+visibility+`"}],`+unit+`}`)
+			report, err := checkBuildTreeModules(build, "Debug", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report.ModuleUnits != 1 || report.SourceFiles != 2 || report.Targets != 2 {
+				t.Fatalf("unexpected counts: %+v", report)
+			}
+			if visibility == "PUBLIC" && len(report.Findings) != 0 ||
+				visibility == "PRIVATE" && (len(report.Findings) != 1 || report.Findings[0].Code != "hidden-provider") {
+				t.Fatalf("%s %s: %+v", deps, visibility, report.Findings)
+			}
+		}
 	}
 }

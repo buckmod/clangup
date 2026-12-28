@@ -16,7 +16,7 @@ Use this index to find the right guide for your workflow.
 
 | Guide | What it covers |
 | --- | --- |
-| [Daily CMake workflow](cmake/workflow.md) | Scaffolding with `cmk new`/`init`, adopting existing or foreign CMake trees, presets vs. multi-config sanitizers, automatic reconfiguration, `build`/`run`/`test`/`install`/`tu`, `fmt`/`lint`, `ccache`, `env`/`shell`, `cmk.user.yaml`, and IDE setup. |
+| [Daily CMake workflow](cmake/workflow.md) | Creating projects with Copier and `cmk init`, adopting existing or foreign CMake trees, presets vs. multi-config sanitizers, automatic reconfiguration, `build`/`run`/`test`/`install`/`tu`, `fmt`/`lint`, `ccache`, `env`/`shell`, `cmk.user.yaml`, and IDE setup. |
 | [C++20 and C++23 modules](cmake/cxx-modules.md) | `import std;` with CMake 4.5+, skipping unused partition BMIs with `4.5.2-clangup.1`, directory-based targets via `CmkModules.cmake`, static layout & dependency graph checks (`cmk modules check`), `cmk prepare`, and exporting modular libraries. |
 | [External dependency store & recipes](cmake/dependencies.md) | Choosing between `FetchContent` and `cmk` recipes, content-addressed caching, patches, `.cmk-exports`, `pkg-config`, prerequisite ordering (`needs`), `cmk dev` local checkout overlays, and `cmk clean`. |
 | [In-tree Rust crates](cmake/rust.md) | Cargo workspace aggregation, bidirectional CXX calls from modules, generated headers, cross-language ThinLTO and static archive extraction. |
@@ -40,4 +40,4 @@ Use this index to find the right guide for your workflow.
 | [Building managed tools](../tools/README.md) | Building and publishing patched CMake (`4.5.2-clangup.1`) and Ninja (`1.13.2`) releases to R2. |
 | [Docker builder image](../docker/clangup-builder/README.md) | EL7 (`linux/amd64`) and EL8 (`linux/arm64`) base build environment image. |
 | [Docker bootstrap seed image](../docker/clangup-seed/README.md) | Bootstrap GCC and Clang seed image (`version.env`) used to build Linux compilers from an empty bucket. |
-| [Project templates](../templates/README.md) | CMake project layouts, local testing, R2 publication and the configurable index cache. |
+| [cmk-starter](https://github.com/buckmod/cmk-starter) | Copier templates for C++23 executables and named modules, project updates and starter tests. |

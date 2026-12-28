@@ -146,7 +146,8 @@ source compiles once per configuration. The Debug application can contain
 test registrations from the objects it uses.
 
 ```cmake
-include(CTest)
+option(BUILD_TESTING "Build and register tests" ON)
+enable_testing()
 include(cmake/CmkModules.cmake)
 
 cmk_module_library(net STATIC ROOT src CXX_STANDARD 23)
@@ -159,7 +160,7 @@ if(BUILD_TESTING)
 endif()
 ```
 
-The [mtest helper](../../templates/cmake/modules/vendor/mtest/cmake/mtest.cmake)
+The [mtest helper](https://github.com/buckmod/cmk-starter/blob/main/template/vendor/mtest/cmake/mtest.cmake)
 applies the same configuration selection to the private macros, runtime
 dependency, default build and CTest registration. CMake 4.5 derives
 `test_prep/all` dependencies from the test command, so the command also

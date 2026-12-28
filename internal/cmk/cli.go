@@ -152,7 +152,7 @@ func newRootCommand(version string, rawArgs ...string) *cobra.Command {
 	}
 	root.Flags().BoolVarP(&showVersion, "version", "V", false, "Print the cmk version")
 	root.AddCommand(
-		newNewCommand(), newInitCommand(), newToolchainCommand(), newSyncCommand(), newUpdateCommand(),
+		newInitCommand(), newToolchainCommand(), newSyncCommand(), newUpdateCommand(),
 		newAddCommand(), newDevCommand(), newConfigCommand(), newBuildCommand(rawArgs...),
 		newEnsureConfiguredCommand(),
 		newRunCommand(rawArgs...), newTestCommand(), newInstallCommand(), newTUCommand(), newPrepareCommand(),
@@ -160,36 +160,6 @@ func newRootCommand(version string, rawArgs ...string) *cobra.Command {
 		newShellCommand(), newCleanCommand(), newDoctorCommand(), newSchemaCommand(), newVersionCommand(version),
 	)
 	return root
-}
-
-func newNewCommand() *cobra.Command {
-	var options newOptions
-	command := &cobra.Command{
-		Use:     "new <name>",
-		Aliases: []string{"n"},
-		Short:   "Create a CMake project",
-		Args:    cobra.ExactArgs(1),
-		RunE: func(command *cobra.Command, args []string) error {
-			flags := command.Flags()
-			options.ToolchainSet = flags.Changed("toolchain")
-			options.LauncherSet = flags.Changed("launcher")
-			options.AsanSet = flags.Changed("asan")
-			options.ConfigsSet = flags.Changed("configs")
-			return cmdNew(args[0], options, command.InOrStdin(), command.ErrOrStderr())
-		},
-	}
-	flags := command.Flags()
-	flags.BoolVarP(&options.Yes, "yes", "y", false, "Accept detected defaults without prompting")
-	flags.StringVar(&options.Runtime, "runtime", "", "Target runtime selector (libcxx for managed Clang)")
-	flags.StringVar(&options.Linkage, "linkage", "", "Runtime linkage for GCC or Clang with libcxx (static or shared)")
-	flags.StringVar(&options.Toolchain, "toolchain", "", "Toolchain selector (or 'system')")
-	flags.StringVar(&options.Launcher, "launcher", "", "Compiler launcher (ccache, sccache, or 'none')")
-	flags.BoolVar(&options.Asan, "asan", true, "Include an Asan build configuration")
-	flags.StringSliceVar(&options.Configs, "configs", nil, "Extra build configurations (asan,ubsan,tsan,fuzz,hardening, or none)")
-	flags.BoolVar(&options.Modules, "modules", false, "Scaffold a C++23 module library, application, inline unit tests and an API test")
-	command.MarkFlagsMutuallyExclusive("asan", "configs")
-	registerNewFlagCompletions(command)
-	return command
 }
 
 func newInitCommand() *cobra.Command {

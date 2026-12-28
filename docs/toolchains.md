@@ -57,7 +57,7 @@ For Linux Clang targets, the generated toolchain file selects the bundled
 `llvm-ar` and `llvm-ranlib` for both regular archives and C/C++ interprocedural
 optimization (IPO). The project decides which targets enable IPO.
 
-For a cmk project, use `cmk new hello --toolchain clang --runtime libcxx` or set the configuration in `cmk.yaml`. cmk resolves the components, records their exact versions and digests in `cmk.lock` and passes the configured compilers to recipes.
+For a cmk project, set `toolchain.default` to `{compiler: clang, runtime: libcxx}` in `cmk.yaml`. cmk resolves the components, records their exact versions and digests in `cmk.lock` and passes the configured compilers to recipes.
 
 ### Updating a project toolchain
 
@@ -78,7 +78,6 @@ toolchain:
 ```
 
 ```sh
-cmk new hello --toolchain gcc --linkage static
 prefix=$(cmk toolchain gcc --linkage static)
 "$prefix/bin/g++" -std=c++20 main.cc -o app
 ```

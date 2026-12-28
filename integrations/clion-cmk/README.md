@@ -21,7 +21,7 @@ Supported IDE versions: **CLion 2026.2 and 2026.3** (`sinceBuild = 262`, `untilB
 3. The plugin then replaces CLion's own `cmake` configure invocation with a fast no-op (`cmake -E true`), letting CLion load the CMake File API replies produced by `cmk` without overwriting `cmk`'s injection stamp or causing file-watcher reload loops.
 4. Non-`cmk` presets and CMake projects without `cmk.yaml` retain CLion's default behavior.
 
-> **Tip:** CLion also natively recognizes the `# yaml-language-server: $schema=...` header emitted by `cmk init` / `cmk new`, providing autocompletion and validation when editing `cmk.yaml`.
+> **Tip:** CLion also natively recognizes the `# yaml-language-server: $schema=...` header emitted by `cmk init` and the Copier starter, providing autocompletion and validation when editing `cmk.yaml`.
 
 ## Configuration
 

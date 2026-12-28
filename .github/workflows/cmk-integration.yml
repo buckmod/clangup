@@ -49,20 +49,27 @@ jobs:
           if [[ "$RUNNER_OS" == Linux && "$RUNNER_ARCH" == X64 ]]; then
             tests='^TestIntegration'
           else
-            tests='^TestIntegration(NewModules|CmkModules|ModuleRoot)'
+            tests='^TestIntegration(CmkModules|ModuleRoot)'
           fi
           go test -tags integration ./internal/cmk -run "$tests" -count=1 -v | tee "$RUNNER_TEMP/integration.log"
-          grep -q '^--- PASS: TestIntegrationNewModulesScaffoldLifecycle' "$RUNNER_TEMP/integration.log"
+          grep -q '^--- PASS: TestIntegrationCmkModulesStandaloneAndInstall' "$RUNNER_TEMP/integration.log"
           if grep '^--- SKIP: TestIntegration' "$RUNNER_TEMP/integration.log"; then
             exit 1
           fi
-      - name: Run the quickstart
+      - name: Adopt an existing CMake project
         working-directory: ${{ runner.temp }}
-        env:
-          CMK_TEMPLATE_DIR: ${{ github.workspace }}/templates
         run: |
-          cmk new hello -y --toolchain clang --runtime libcxx --launcher none --asan
+          mkdir hello
           cd hello
+          cat > CMakeLists.txt <<'CMAKE'
+          cmake_minimum_required(VERSION 3.24)
+          project(hello LANGUAGES CXX)
+          add_executable(hello main.cc)
+          enable_testing()
+          add_test(NAME hello COMMAND hello)
+          CMAKE
+          echo 'int main() { return 0; }' > main.cc
+          cmk init -y --toolchain clang --runtime libcxx --launcher none --asan
           cmk run hello
           cmk test --locked
           cmk run -c Asan hello

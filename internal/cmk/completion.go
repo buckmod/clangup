@@ -25,11 +25,11 @@ func registerInitFlagCompletions(command *cobra.Command) {
 				out = append(out, s)
 			}
 		}
-		for _, tc := range scaffoldToolchains() {
+		for _, tc := range initToolchains() {
 			add(tc.Component)
 			add(tc.ExactSelector())
 		}
-		for _, component := range scaffoldComponents {
+		for _, component := range initComponents {
 			add(component)
 		}
 		add("system")
@@ -47,35 +47,6 @@ func registerRuntimeCompletions(command *cobra.Command) {
 	})
 	_ = command.RegisterFlagCompletionFunc("linkage", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
 		return []string{"static", "shared"}, cobra.ShellCompDirectiveNoFileComp
-	})
-}
-
-func registerNewFlagCompletions(command *cobra.Command) {
-	registerInitFlagCompletions(command)
-	_ = command.RegisterFlagCompletionFunc("configs", func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		prefix := ""
-		used := map[string]bool{}
-		if idx := strings.LastIndexByte(toComplete, ','); idx >= 0 {
-			prefix = toComplete[:idx+1]
-			for _, part := range strings.Split(toComplete[:idx], ",") {
-				if name := strings.ToLower(strings.TrimSpace(part)); name != "" {
-					used[name] = true
-				}
-			}
-		}
-		if used["none"] {
-			return nil, cobra.ShellCompDirectiveNoFileComp
-		}
-		var out []string
-		for _, name := range scaffoldConfigChoiceNames {
-			if !used[name] {
-				out = append(out, prefix+name)
-			}
-		}
-		if prefix == "" {
-			out = append(out, "none")
-		}
-		return out, cobra.ShellCompDirectiveNoFileComp
 	})
 }
 

@@ -173,9 +173,25 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 			}
 		}
 	}
+	// CMake can list a library and a synthetic BMI target for its public
+	// interfaces. Keep the library's full source set and visibility, even
+	// when a consumer references only the synthetic target.
+	byName := make(map[string]string, len(cfg.Targets))
+	for _, ref := range cfg.Targets {
+		byName[ref.Name] = ref.ID
+	}
+	owners := map[string]string{}
+	for _, ref := range cfg.Targets {
+		if base, _, ok := strings.Cut(ref.Name, "@synth_"); ok && ref.ID != "" && byName[base] != "" {
+			owners[ref.ID] = byName[base]
+		}
+	}
 	graph := map[string]cxxmodules.Target{}
 	nestedBuild := buildRoot != sourceRoot && pathWithinDir(buildRoot, sourceRoot)
 	for _, ref := range cfg.Targets {
+		if owners[ref.ID] != "" {
+			continue
+		}
 		var tgt fileapi.TargetDetail
 		if err := cm.ReadTarget(ref, &tgt); err != nil {
 			return nil, err
@@ -262,17 +278,23 @@ func checkBuildTreeModules(buildDir, config string, opts moduleCheckOptions) (*m
 
 		if tgt.ID != "" {
 			t := cxxmodules.Target{Name: tgt.Name, Incomplete: incomplete}
-			for _, e := range tgt.InterfaceCompileDependencies {
-				if !standard[e.ID] {
-					t.Forward = append(t.Forward, e.ID)
+			seen := map[string]bool{}
+			addEdge := func(edges []string, id string) []string {
+				if owner := owners[id]; owner != "" {
+					id = owner
 				}
+				if standard[id] || seen[id] {
+					return edges
+				}
+				seen[id] = true
+				return append(edges, id)
 			}
-			// PUBLIC appears in both lists. A forwarded edge already includes
-			// the direct dependency in the module graph.
+			for _, e := range tgt.InterfaceCompileDependencies {
+				t.Forward = addEdge(t.Forward, e.ID)
+			}
+			// A forwarded edge also grants direct access.
 			for _, e := range tgt.CompileDependencies {
-				if !standard[e.ID] && !slices.Contains(t.Forward, e.ID) {
-					t.Direct = append(t.Direct, e.ID)
-				}
+				t.Direct = addEdge(t.Direct, e.ID)
 			}
 			for _, e := range entries {
 				t.Files = append(t.Files, cxxmodules.File{Path: e.RelDisplay, Unit: e.Parsed, Visibility: e.Visibility})

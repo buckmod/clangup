@@ -41,7 +41,7 @@ target_sources(app
 Give each target a directory of **module providers**. `CmkModules.cmake` puts every file it discovers into a CMake `CXX_MODULES` file set. Keep ordinary sources (such as application entry points and `module M;` implementation units) outside that directory and add them explicitly. This lets you add or rename partitions freely while keeping targets and link dependencies explicit in `CMakeLists.txt`.
 
 ```sh
-cmk new myapp --modules -y
+uvx copier copy --defaults -d modules=true gh:buckmod/cmk-starter myapp
 cd myapp
 cmk run myapp
 cmk test
@@ -66,7 +66,8 @@ myapp/
 ```
 
 ```cmake
-include(CTest)
+option(BUILD_TESTING "Build and register tests" ON)
+enable_testing()
 include(cmake/CmkModules.cmake)
 
 cmk_module_library(myapp_lib STATIC ROOT src)
@@ -175,10 +176,10 @@ Run `cmk config` and `cmk modules check` after layout edits (use the configured 
 
 ### Testing module code
 
-The [CMake starter](../../templates/cmake/modules/) includes the
-[mtest implementation](../../templates/common/vendor/mtest/). Each generated
+The [CMake starter](https://github.com/buckmod/cmk-starter) includes the
+[mtest implementation](https://github.com/buckmod/cmk-starter/tree/main/template/vendor/mtest). Each generated
 project owns a copy under `vendor/mtest/`. No test framework download is needed
-for the CMake starter. For a project directory named `mtest`, cmk uses `mtest_app`
+for the CMake starter. For a project directory named `mtest`, Copier defaults to `mtest_app`
 for the application and its module to avoid colliding with the framework.
 
 | CMake configuration | Inline cases in `src/greet.cc` | API test in `tests/greet_test.cc` |
@@ -187,12 +188,13 @@ for the application and its module to avoid colliding with the framework.
 | Release and other configurations | Omitted | `myapp_greet_test` |
 | Any configuration with `BUILD_TESTING=OFF` | Omitted | Omitted |
 
-The [helper](../../templates/cmake/modules/vendor/mtest/cmake/mtest.cmake)
+The [helper](https://github.com/buckmod/cmk-starter/blob/main/template/vendor/mtest/cmake/mtest.cmake)
 takes the static target and its C++ module name. Add configuration names to
 `CONFIGURATIONS Debug Asan` to enable inline cases in other builds. Omit
 `CONFIGURATIONS` to enable them in all builds. To disable all testing in the
 current tree, run `cmk config -- -DBUILD_TESTING=OFF`. Restore it with
-`cmk config -- -DBUILD_TESTING=ON`.
+`cmk config -- -DBUILD_TESTING=ON`. The starter always calls `enable_testing()`
+so that CMake writes an empty CTest inventory when testing is disabled in an existing tree.
 
 ```sh
 cmk test -c Debug
