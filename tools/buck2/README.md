@@ -28,7 +28,6 @@ for a complete C++ configuration.
 ## Native module commands
 
 ```sh
-buck2 mod requests
 buck2 mod resolve
 buck2 mod check
 buck2 mod graph
@@ -36,9 +35,9 @@ buck2 mod explain codec
 ```
 
 The CLI parses the subcommand and runs the corresponding bundled
-`buckmod//mod.bxl` entry once at the project root. `requests` and
-`resolve` accept `--records FILE` for project-relative release metadata.
-The registry client can issue several requests while importing records.
+`buckmod//mod.bxl` entry once at the project root. To import a local catalog, use
+`buck2 mod resolve --records FILE` with a project-relative path. The
+Rust command `buckmod sync` verifies the remote index and supplies that file.
 Ordinary builds read the committed configuration directly.
 
 Local files are tracked through DICE. The bundled resolver can also read

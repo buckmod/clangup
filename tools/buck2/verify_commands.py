@@ -105,7 +105,8 @@ prelude = toolchains,config=prelude,ovr_config=prelude,fbcode=none,fbcode_macros
 source = bxl_main(impl = _source, cli_args = {})
 """
     )
-    assert "resolve" in buck("mod", "--help")
+    help_text = buck("mod", "--help")
+    assert "resolve" in help_text and "requests" not in help_text
     buck("bxl", "//probe.bxl:source", error="Only the bundled resolver")
     manifest = root / "MODULE.bzl"
     lock = root / ".buckconfig.d/modules.lock"
@@ -124,6 +125,17 @@ source = bxl_main(impl = _source, cli_args = {})
         buck("mod", "resolve", error="Another resolver")
     finally:
         os.close(fd)
+
+    manifest.write_text(load + 'manifest = module("app", deps={"wire":"acme/lib@1"})\n')
+    (root / "records.json").write_text(
+        '{"acme/lib@1":{"git":"https://example.org/lib.git","commit":"'
+        + "a" * 40
+        + '"}}'
+    )
+    buck("mod", "resolve", "--records", "records.json")
+    (root / "records.json").unlink()
+    buck("mod", "check")
+    assert "wire=_bmr_acme__lib" in lock.read_text()
 
     lib = root / "lib" / ".buckconfig.d"
     lib.mkdir(parents=True)

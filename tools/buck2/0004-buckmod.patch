@@ -29,10 +29,10 @@ index 575333e..b889636 100644
              CommandKind::Test(cmd) => cmd.logging_name(),
              CommandKind::Cquery(cmd) => cmd.logging_name(),
 diff --git a/app/buck2_bxl/src/bxl/starlark_defs/context/fs.rs b/app/buck2_bxl/src/bxl/starlark_defs/context/fs.rs
-index 42d4815..2192a68 100644
+index 42d4815..79b4d40 100644
 --- a/app/buck2_bxl/src/bxl/starlark_defs/context/fs.rs
 +++ b/app/buck2_bxl/src/bxl/starlark_defs/context/fs.rs
-@@ -88,6 +88,180 @@ impl<'v> BxlFilesystem<'v> {
+@@ -88,6 +88,155 @@ impl<'v> BxlFilesystem<'v> {
  /// detect simple properties of artifacts, and source directories.
  #[starlark_value(type = "bxl.Filesystem", no_freeze)]
  impl<'v> StarlarkValue<'v> for BxlFilesystem<'v> {
@@ -48,13 +48,10 @@ index 42d4815..2192a68 100644
 +        eval: &mut Evaluator<'v, '_, '_>,
 +    ) -> starlark::Result<String> {
 +        use buck2_common::external_cells::EXTERNAL_CELLS_IMPL;
-+        use buck2_core::cells::external::{
-+            ArchiveCellSetup, ExternalCellOrigin, GitCellSetup, GitObjectFormat,
-+        };
++        use buck2_core::cells::external::{ExternalCellOrigin, GitObjectFormat};
 +        use buck2_core::cells::i_cell_relative_path::ICellRelativePath;
 +        use buck2_core::cells::paths::CellRelativePath;
 +        use buck2_error::{ErrorTag, buck2_error};
-+        use buck2_fs::paths::intern_forward_rel_path::IForwardRelativePath;
 +        Ok(this.ctx.via_dice(eval, |ctx| {
 +            ctx.via(|dice| {
 +                async {
@@ -77,32 +74,10 @@ index 42d4815..2192a68 100644
 +                                    .iter()
 +                                    .any(|scheme| origin.starts_with(scheme)) =>
 +                        {
-+                            let format = if version.len() == 64 {
-+                                GitObjectFormat::Sha256
-+                            } else {
-+                                GitObjectFormat::Sha1
-+                            };
-+                            format.check(version)?;
-+                            ExternalCellOrigin::Git(GitCellSetup {
-+                                git_origin: origin.into(),
-+                                commit: version.into(),
-+                                object_format: (version.len() == 64).then_some(format),
-+                            })
++                            let format = (version.len() == 64).then_some(GitObjectFormat::Sha256);
++                            ExternalCellOrigin::git(origin, version, format)?
 +                        }
-+                        "archive"
-+                            if origin.starts_with("https://") || origin.starts_with("http://") =>
-+                        {
-+                            GitObjectFormat::Sha256.check(version)?;
-+                            ExternalCellOrigin::Archive(ArchiveCellSetup {
-+                                url: origin.into(),
-+                                sha256: version.into(),
-+                                strip_prefix: IForwardRelativePath::intern_directly(
-+                                    buck2_fs::paths::forward_rel_path::ForwardRelativePath::new(
-+                                        prefix,
-+                                    )?,
-+                                ),
-+                            })
-+                        }
++                        "archive" => ExternalCellOrigin::archive(origin, version, prefix)?,
 +                        _ => return Err(buck2_error!(ErrorTag::Input, "Invalid module source")),
 +                    };
 +                    let ops = EXTERNAL_CELLS_IMPL
@@ -423,10 +398,10 @@ index 8633c70..b6148f1 100644
              }
 diff --git a/app/buck2_client/src/commands/module.rs b/app/buck2_client/src/commands/module.rs
 new file mode 100644
-index 0000000..abe7c7e
+index 0000000..f5b28a2
 --- /dev/null
 +++ b/app/buck2_client/src/commands/module.rs
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,161 @@
 +/*
 + * Copyright (c) Meta Platforms, Inc. and affiliates.
 + *
@@ -476,8 +451,6 @@ index 0000000..abe7c7e
 +enum Action {
 +    /// Atomically regenerate .buckconfig.d/modules.lock.
 +    Resolve(Import),
-+    /// List release records needed by the resolver.
-+    Requests(Import),
 +    /// Verify the lock and effective workspace configuration.
 +    Check(Options),
 +    /// Print the selected dependency graph.
@@ -494,7 +467,6 @@ index 0000000..abe7c7e
 +    pub fn into_bxl(self) -> BxlCommand {
 +        let (function, options, args) = match self.action {
 +            Action::Resolve(i) => ("resolve", i.config, i.records.map(|s| ("--records", s))),
-+            Action::Requests(i) => ("requests", i.config, i.records.map(|s| ("--records", s))),
 +            Action::Check(c) => ("check", c, None),
 +            Action::Graph(c) => ("graph", c, None),
 +            Action::Explain { name, config } => ("explain", config, Some(("--name", name))),
@@ -591,6 +563,160 @@ index 0000000..abe7c7e
 +        Ok(())
 +    }
 +}
+diff --git a/app/buck2_common/src/legacy_configs/cells.rs b/app/buck2_common/src/legacy_configs/cells.rs
+index 0e34bce..47086e6 100644
+--- a/app/buck2_common/src/legacy_configs/cells.rs
++++ b/app/buck2_common/src/legacy_configs/cells.rs
+@@ -8,9 +8,6 @@
+  * above-listed licenses.
+  */
+
+-use std::str::FromStr;
+-use std::sync::Arc;
+-
+ use allocative::Allocative;
+ use buck2_core::buck2_env;
+ use buck2_core::cells::CellAliasResolver;
+@@ -18,17 +15,13 @@ use buck2_core::cells::CellResolver;
+ use buck2_core::cells::alias::NonEmptyCellAlias;
+ use buck2_core::cells::cell_root_path::CellRootPath;
+ use buck2_core::cells::cell_root_path::CellRootPathBuf;
+-use buck2_core::cells::external::ArchiveCellSetup;
+ use buck2_core::cells::external::ExternalCellOrigin;
+-use buck2_core::cells::external::GitCellSetup;
+-use buck2_core::cells::external::GitObjectFormat;
+ use buck2_core::cells::name::CellName;
+ use buck2_core::fs::project::ProjectRoot;
+ use buck2_core::fs::project_rel_path::ProjectRelativePath;
+ use buck2_error::BuckErrorContext;
+ use buck2_fs::paths::abs_path::AbsPath;
+ use buck2_fs::paths::forward_rel_path::ForwardRelativePath;
+-use buck2_fs::paths::intern_forward_rel_path::IForwardRelativePath;
+ use buck2_hash::BuckMutSet;
+ use dice::DiceComputations;
+ use dupe::Dupe;
+@@ -663,49 +656,34 @@ impl BuckConfigBasedCells {
+             Ok(ExternalCellOrigin::Bundled(cell))
+         } else if value == "archive" {
+             let section = &format!("external_cell_{}", cell.as_str());
+-            let url = get_config(section, "url")?;
+-            if !url.starts_with("https://") && !url.starts_with("http://") {
+-                return Err(buck2_error::buck2_error!(
+-                    buck2_error::ErrorTag::Input,
+-                    "Expected an HTTP(S) URL for {section}.url"
+-                ));
+-            }
+-            let sha256 = get_config(section, "sha256")?;
+-            GitObjectFormat::Sha256.check(sha256)?;
+             let prefix = config
+                 .get(BuckconfigKeyRef {
+                     section,
+                     property: "strip_prefix",
+                 })
+                 .unwrap_or("");
+-            let prefix = ForwardRelativePath::new(prefix)
+-                .with_buck_error_context(|| format!("Invalid {section}.strip_prefix"))?;
+-            Ok(ExternalCellOrigin::Archive(ArchiveCellSetup {
+-                url: url.into(),
+-                sha256: sha256.to_ascii_lowercase().into(),
+-                strip_prefix: IForwardRelativePath::intern_directly(prefix),
+-            }))
++            ExternalCellOrigin::archive(
++                get_config(section, "url")?,
++                get_config(section, "sha256")?,
++                prefix,
++            )
++            .with_buck_error_context(|| {
++                format!("Invalid {section} archive URL, sha256 or strip_prefix")
++            })
+         } else if value == "git" {
+             let section = &format!("external_cell_{}", cell.as_str());
+-            let commit = get_config(section, "commit_hash")?;
+-            let object_format = match get_config(section, "object_format") {
+-                Ok(s) => {
+-                    let object_format = GitObjectFormat::from_str(s)?;
+-                    object_format.check(commit)?;
+-                    Option::Some(GitObjectFormat::from_str(s)?)
+-                }
+-                Err(_) => {
+-                    // We pretend that the object format is SHA1 for this check only;
+-                    // We do not use it when interacting with Git.
+-                    GitObjectFormat::Sha1.check(commit)?;
+-                    Option::None
+-                }
+-            };
+-            Ok(ExternalCellOrigin::Git(GitCellSetup {
+-                git_origin: get_config(section, "git_origin")?.into(),
+-                commit: Arc::from(commit),
+-                object_format,
+-            }))
++            let format = config
++                .get(BuckconfigKeyRef {
++                    section,
++                    property: "object_format",
++                })
++                .map(str::parse)
++                .transpose()?;
++            ExternalCellOrigin::git(
++                get_config(section, "git_origin")?,
++                get_config(section, "commit_hash")?,
++                format,
++            )
+         } else {
+             Err(ExternalCellOriginParseError::Unknown(value.to_owned()).into())
+         }
+diff --git a/app/buck2_core/src/cells/external.rs b/app/buck2_core/src/cells/external.rs
+index a8bde67..3b4d3ef 100644
+--- a/app/buck2_core/src/cells/external.rs
++++ b/app/buck2_core/src/cells/external.rs
+@@ -14,6 +14,7 @@ use std::sync::Arc;
+
+ use allocative::Allocative;
+ use buck2_error::buck2_error;
++use buck2_fs::paths::forward_rel_path::ForwardRelativePath;
+ use buck2_fs::paths::intern_forward_rel_path::IForwardRelativePath;
+ use derive_more::Display;
+ use dupe::Dupe;
+@@ -54,6 +55,39 @@ pub struct GitCellSetup {
+     pub object_format: Option<GitObjectFormat>,
+ }
+
++impl ExternalCellOrigin {
++    pub fn archive(url: &str, sha256: &str, prefix: &str) -> buck2_error::Result<Self> {
++        if !url.starts_with("https://") && !url.starts_with("http://") {
++            return Err(buck2_error!(
++                buck2_error::ErrorTag::Input,
++                "Expected an HTTP(S) URL"
++            ));
++        }
++        GitObjectFormat::Sha256.check(sha256)?;
++        Ok(Self::Archive(ArchiveCellSetup {
++            url: url.into(),
++            sha256: sha256.to_ascii_lowercase().into(),
++            strip_prefix: IForwardRelativePath::intern_directly(ForwardRelativePath::new(prefix)?),
++        }))
++    }
++
++    pub fn git(
++        origin: &str,
++        commit: &str,
++        format: Option<GitObjectFormat>,
++    ) -> buck2_error::Result<Self> {
++        format
++            .as_ref()
++            .unwrap_or(&GitObjectFormat::Sha1)
++            .check(commit)?;
++        Ok(Self::Git(GitCellSetup {
++            git_origin: origin.into(),
++            commit: commit.into(),
++            object_format: format,
++        }))
++    }
++}
++
+ impl fmt::Display for ExternalCellOrigin {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         match self {
 diff --git a/app/buck2_external_cells_bundled/build.rs b/app/buck2_external_cells_bundled/build.rs
 index 34c4414..4301d3d 100644
 --- a/app/buck2_external_cells_bundled/build.rs
