@@ -22,7 +22,7 @@ import (
 func TestExactVersions(t *testing.T) {
 	t.Setenv("CLANGUP_TOOLS_DIR", filepath.Join(t.TempDir(), "uncreated"))
 	for _, test := range []struct{ name, version string }{
-		{"buck2", "2026-12-15-clangup.1"}, {"cmk", "0.9.0"}, {"ninja", "1.13.2"}, {"cmake", "4.5.2"}, {"cmake", "4.5.2-clangup.1"},
+		{"cmk", "0.9.0"}, {"ninja", "1.13.2"}, {"cmake", "4.5.2"}, {"cmake", "4.5.2-clangup.1"},
 	} {
 		if err := Validate(test.name, test.version); err != nil {
 			t.Fatal(err)
@@ -138,27 +138,22 @@ func TestUnmanagedDirectories(t *testing.T) {
 	}
 }
 
-func TestBuck2Release(t *testing.T) {
-	for _, bad := range []string{"2026-12-15", "2026-12-15-clangup.0", "2026-02-30-clangup.1", "1.0.0-clangup.1"} {
-		if Validate("buck2", bad) == nil {
-			t.Errorf("accepted invalid version %q", bad)
-		}
-	}
+func TestNinjaRelease(t *testing.T) {
 	target := platform.HostTarget()
 	if target == "" {
 		t.Skip("unsupported host")
 	}
 	t.Setenv("CLANGUP_TOOLS_DIR", t.TempDir())
-	const version = "2026-12-15-clangup.1"
-	const prefix = "tools/buck2/" + version + "/"
-	key := prefix + "targets/" + target + "/buck2.tar.zst"
+	const version = "1.13.2"
+	const prefix = "tools/ninja/" + version + "/"
+	key := prefix + "targets/" + target + "/ninja.tar.zst"
 	var buf bytes.Buffer
 	encoder, err := zstd.NewWriter(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tw := tar.NewWriter(encoder)
-	if err := tw.WriteHeader(&tar.Header{Name: "bin/buck2", Mode: 0755, Size: int64(len(version))}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Name: "bin/ninja", Mode: 0755, Size: int64(len(version))}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tw.Write([]byte(version)); err != nil {
@@ -173,7 +168,7 @@ func TestBuck2Release(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/" + prefix + "release.json":
-			fmt.Fprintf(w, `{"schema":"clangup.tool-release/v1","tool":"buck2","version":%q,
+			fmt.Fprintf(w, `{"schema":"clangup.tool-release/v1","tool":"ninja","version":%q,
               "artifacts":[{"target":%q,"artifact":{"key":%q,"size":%d,"sha256":"%x"}}]}`,
 				version, target, key, buf.Len(), sha256.Sum256(buf.Bytes()))
 		case "/" + key:
@@ -184,7 +179,7 @@ func TestBuck2Release(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv("CLANGUP_TOOLS_BASE_URL", server.URL)
-	installed, err := Ensure("buck2", version, nil)
+	installed, err := Ensure("ninja", version, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

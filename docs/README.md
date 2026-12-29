@@ -10,7 +10,7 @@ Use this index to find the right guide for your workflow.
 
 | Guide | What it covers |
 | --- | --- |
-| [Managing toolchains (`clangup`)](toolchains.md) | `clang`, `libcxx`, and `gcc` components; host OS/glibc/CPU ISA requirements; Clang package revisions and BMI caches; `clangup tool` (`buck2`, `cmake`, `ninja`, `cmk`); offline reuse of installed releases; handling deleted upstream releases; `clangup doctor`. |
+| [Managing toolchains (`clangup`)](toolchains.md) | `clang`, `libcxx`, and `gcc` components; host OS/glibc/CPU ISA requirements; Clang package revisions and BMI caches; `clangup tool` (`cmake`, `ninja`, `cmk`); offline reuse of installed releases; handling deleted upstream releases; `clangup doctor`. |
 
 ## 2. CMake projects with `cmk`
 
@@ -37,7 +37,7 @@ Use this index to find the right guide for your workflow.
 | [Building toolchain components](../distribution/README.md) | Release inputs (`distribution/releases.json`), multi-target component CI workflows, deleting superseded releases, and package assembly. |
 | [Building Clang components](../distribution/llvm/README.md) | Clang builds and target runtimes, Clang 23.1.8 C++ module patches, IR PGO, ThinLTO, and Linux x86-64 BOLT optimization. |
 | [Building GCC](../distribution/gcc/README.md) | GCC 16.2 profiled bootstrap on Linux and Apple Silicon, local builds, and build checkpoints. |
-| [Building managed tools](../tools/README.md) | Publishing [Buck2 with bundled Buckmod](../tools/buck2/README.md), patched CMake and Ninja to R2. |
+| [Building managed tools](../tools/README.md) | Publishing patched CMake and Ninja to R2. |
 | [Docker builder image](../docker/clangup-builder/README.md) | EL7 (`linux/amd64`) and EL8 (`linux/arm64`) base build environment image. |
 | [Docker bootstrap seed image](../docker/clangup-seed/README.md) | Bootstrap GCC and Clang seed image (`version.env`) used to build Linux compilers from an empty bucket. |
 | [cmk-starter](https://github.com/buckmod/cmk-starter) | Copier templates for C++23 executables and named modules, project updates and starter tests. |

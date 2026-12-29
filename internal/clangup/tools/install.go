@@ -183,7 +183,7 @@ func stage(name string, pin Pin, dir string) error {
 	switch name {
 	case "cmk":
 		err = installCmk(file, prefix)
-	case "buck2", "cmake", "ninja":
+	case "cmake", "ninja":
 		format := archive.Tool
 		if name == "cmake" && !privateCMake.MatchString(pin.Version) {
 			format = archive.TarGzStripRoot
@@ -228,7 +228,7 @@ func List() ([]Installation, error) {
 		return nil, err
 	}
 	result := []Installation{}
-	for _, name := range []string{"buck2", "cmake", "cmk", "ninja"} {
+	for _, name := range []string{"cmake", "cmk", "ninja"} {
 		versions, err := os.ReadDir(filepath.Join(root, name))
 		if os.IsNotExist(err) {
 			continue

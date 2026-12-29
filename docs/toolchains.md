@@ -234,10 +234,9 @@ Only an installed host compiler can become the shell default. The first host com
 
 ## Installing host build tools
 
-Use `clangup tool install <name>@<version>` to install versioned copies of `buck2`, `cmake`, `ninja`, or `cmk` alongside the tools on your `PATH`. The command prints the absolute path to the installed executable.
+Use `clangup tool install <name>@<version>` to install versioned copies of `cmake`, `ninja`, or `cmk` alongside the tools on your `PATH`. The command prints the absolute path to the installed executable.
 
 ```sh
-clangup tool install buck2@2026-12-15-clangup.3
 clangup tool install cmk@0.12.0
 clangup tool install cmake@4.5.1
 clangup tool install cmake@4.5.2-clangup.1
@@ -253,7 +252,6 @@ Each selector must name an exact published package. For `cmk`, pass a numeric re
 
 | Tool | Example selector | Distribution |
 | --- | --- | --- |
-| `buck2` | `buck2@2026-12-15-clangup.3` | [Patched Buck2](../tools/README.md#patched-buck2) with HTTP archive cells, per-cell dependency mappings, [bundled Buckmod and BXL aliases](../tools/buck2/README.md) |
 | `cmake` | `cmake@4.5.1` | Upstream Kitware release (includes `ctest`) |
 | `cmake` | `cmake@4.5.2-clangup.1` | [Patched CMake](cmake/cxx-modules.md#pair-interfaces-with-implementation-partitions) and `ctest` from clangup R2 (skips unused partition BMIs) |
 | `ninja` | `ninja@1.13.2` | Ninja from clangup R2 with statically linked libc++ on Linux |
@@ -262,26 +260,6 @@ Each selector must name an exact published package. For `cmk`, pass a numeric re
 Before publishing a tool under `$CLANGUP_HOME/tools/<name>/<version>/<os>-<arch>` (override with `CLANGUP_TOOLS_DIR`), `clangup` verifies its SHA-256 digest and required executables. Concurrent requests share a file lock and download. Completed installations write a `.clangup-tool.json` receipt so the same version can be reused offline.
 
 Projects declaring `cmake.version` or `cmake.ninja` in `cmk.yaml` share this exact installer and store, verifying the cached receipt against the digest pinned in `cmk.lock`.
-
-The [Buck2 C++ starter](https://github.com/buckmod/buck2-cpp-starter)
-already pins a launcher. Install DotSlash on developer machines and CI
-runners. To adopt a specific release or upgrade an existing launcher,
-download it in the project root, inspect its three archive URLs and
-digests, then commit the executable file. The release includes Prelude
-and the Buckmod resolver.
-
-```sh
-curl -fsS https://dl.clangup.dev/tools/buck2/2026-12-15-clangup.3/buck2 -o buck2
-chmod +x buck2
-./buck2 --version
-./buck2 mod --help
-```
-
-In a [Buckmod workspace](https://github.com/buckmod/buckmod/blob/main/docs/workspaces.md#update-a-project),
-run `./buck2 mod resolve` and `./buck2 mod check` after upgrading.
-Review any changes to `.buckconfig.d/modules.lock` with the new launcher.
-
-DotSlash fetches the archive for the current host from R2, checks its SHA-256 digest and caches the extracted executable. Projects using this launcher need only DotSlash on `PATH`. The Linux builds use the native Ubuntu 24.04 runner toolchain. They have a different glibc baseline from the EL7 and EL8 compiler packages.
 
 ## Component storage and offline use
 

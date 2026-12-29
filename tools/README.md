@@ -1,30 +1,17 @@
 # Managed Host Tools (`tools/`)
 
-This directory builds and publishes standalone host tool archives distributed via `clangup`'s R2 storage (`tools/<tool>/<version>/targets/<triple>/<tool>.tar.zst`), consumed by `clangup tool`. Projects can also pin Buck2 through DotSlash and CMake and Ninja through `cmk.yaml`.
+This directory builds and publishes standalone host tool archives distributed via `clangup`'s R2 storage (`tools/<tool>/<version>/targets/<triple>/<tool>.tar.zst`), consumed by `clangup tool`. Projects pin CMake and Ninja in `cmk.yaml`.
 
 ## Published tools
 
 | Tool | Workflow | Purpose |
 | --- | --- | --- |
-| Buck2 | [`.github/workflows/buck2-release.yml`](../.github/workflows/buck2-release.yml) | Resolve dependencies with [bundled Buckmod](buck2/README.md), verify HTTP archive cells, restrict cell mappings and expose BXL aliases. |
 | Patched CMake (`4.5.2-clangup.1`) | [`.github/workflows/cmake-release.yml`](../.github/workflows/cmake-release.yml) | CMake 4.5.2 built with [`cmake/unused-partition-bmis.patch`](cmake/unused-partition-bmis.patch) so Unix Clang + Ninja skips generating BMIs for unimported private C++20 module implementation partitions. |
 | Ninja (`1.13.2`) | [`.github/workflows/ninja-release.yml`](../.github/workflows/ninja-release.yml) | Linux builds link libc++ statically and use the target sysroot for dynamic glibc (EL7 on x86-64, EL8 on AArch64). |
 
-All three tools publish for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, and `arm64-apple-darwin`.
+Both tools publish for `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, and `arm64-apple-darwin`.
 
 > Upstream Kitware CMake releases (numeric versions such as `4.5.2`) and `cmk` releases are downloaded directly from GitHub Releases rather than published here. See [Installing host build tools](../docs/toolchains.md#installing-host-build-tools).
-
-## Buck2 distribution
-
-The [build script](buck2/build.sh) compiles a pinned revision of
-[buckmod/buck2](https://github.com/buckmod/buck2/tree/buckmod) with its
-Rust toolchain and Cargo lockfile. The fork maintains HTTP external cells,
-strict mappings, BXL aliases, bundled Buckmod and named C++ modules in Prelude.
-See [configuration and verification](buck2/README.md) for the release procedure.
-
-The upload Worker creates the [DotSlash launcher](../docs/toolchains.md#installing-host-build-tools)
-from the three archive descriptors and publishes it at `tools/buck2/<version>/buck2`
-before updating the index. The launcher and `clangup tool` use the same binary.
 
 ## Linux Ninja
 

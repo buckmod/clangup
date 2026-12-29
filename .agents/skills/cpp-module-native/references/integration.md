@@ -7,7 +7,9 @@ declaration (`module M:P;`) have different meanings. The extension or first occu
 
 ## Buck2 modules
 
-Check how the workspace obtains its rules. The Buckmod fork provides
+Check how the workspace obtains its rules. In a Buckmod workspace the
+project pins an executable DotSlash launcher from the
+[fork releases](https://github.com/buckmod/buck2/releases). The fork provides
 `cxx_module` and `cxx_module_binary` in Prelude. Call them directly from
 BUCK files and through `native` in macros. Use the buck2-cpp skill for the
 fork. An upstream workspace can load the independent
