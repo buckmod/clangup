@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PACKAGE_VERSION: 2026-12-15-clangup.2
+  PACKAGE_VERSION: 2026-12-15-clangup.3
 
 jobs:
   build:
