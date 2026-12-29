@@ -5,18 +5,22 @@ fragment (`module;`), a private module fragment (`module :private;`), and a part
 declaration (`module M:P;`) have different meanings. The extension or first occurrence of
 `module` can mislead you.
 
-## Buck2 and rules_cppm
+## Buck2 modules
 
-Check the workspace's [rules_cppm](https://github.com/buckmod/rules_cppm) version and
-toolchain. In a Buckmod project the root declares `rules_cppm` in `MODULE.bzl`,
-registers `rules_cpp_toolchain` and can list `cpp_devtools` in `dev_deps`.
-Build a locked checkout directly with the project launcher. After editing Git
-pins, run `./buck2 mod resolve` and `./buck2 mod check`. Use `buckmod sync`
-to import missing registry records. The [C++ starter](https://github.com/buckmod/buck2-cpp-starter)
-defines the BXL aliases below in `.buckconfig`. For a library that loads
-the starter's `PACKAGE`, declare `platform = ["prelude", "toolchains"]`
-in `module()`. Build an importer in a separate workspace to verify the
-public target and its cell mappings.
+Check how the workspace obtains its rules. The Buckmod fork provides
+`cxx_module` and `cxx_module_binary` in Prelude. Call them directly from
+BUCK files and through `native` in macros. Use the buck2-cpp skill for the
+fork. An upstream workspace can load the independent
+[rules_cppm](https://github.com/buckmod/rules_cppm) cell and use the
+rules-cppm skill. Keep a single set of providers in a workspace.
+
+In the [C++ starter](https://github.com/buckmod/buck2-cpp-starter) the root
+selects toolchain rules and developer tools in `dev_deps`. Its `PACKAGE`
+loads only local data and Prelude. The toolchains cell registers the
+compiler and module tools. A consumer provides its own toolchains.
+Build a locked checkout directly. After editing Git pins, run
+`./buck2 mod resolve` and `./buck2 mod check`. Run `buckmod sync` for missing
+registry records. Check the BXL aliases in the root `.buckconfig`.
 
 - Use one `cxx_module` per named module, including its primary interface, partitions, and
   implementations. If several named modules share a library and scan plan,
@@ -81,7 +85,7 @@ input.
 
 Use the same configuration for Clang semantic checks and compilation.
 With CMake, `cmk check --syntax -c Debug src/` selects translation units from the
-compilation database. With Buck2 and rules_cppm, use
+compilation database. With the Buckmod starter, use
 `./buck2 build '//app:app[check]'` for the application. To include dependencies,
 run `./buck2 bxl syntax -- --target root//app:app --deps true`
 and inspect the returned list of failed targets. In the starter,

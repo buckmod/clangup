@@ -95,16 +95,16 @@ int main() {
 
 Both examples use the same sources. Choose the build system the project already uses.
 
-### Buck2 and rules_cppm
+### Buck2 modules
 
-In a workspace with a configured `rules_cppm` cell, place each file in its package
-directory. Restrict target visibility to the intended consumers.
+The Buckmod fork supplies the rules through Prelude. Upstream Buck2
+projects with the standalone cell should add
+`load("@rules_cppm//:defs.bzl", "cxx_module")` to the library file and
+`load("@rules_cppm//:defs.bzl", "cxx_module_binary")` to the importer file.
 
 `wire/BUCK`
 
 ```python
-load("@rules_cppm//:defs.bzl", "cxx_module")
-
 cxx_module(
     name = "wire",
     srcs = glob(["**/*.cppm", "**/*.cc"]),
@@ -115,8 +115,6 @@ cxx_module(
 `app/BUCK`
 
 ```python
-load("@rules_cppm//:defs.bzl", "cxx_module_binary")
-
 cxx_module_binary(
     name = "app",
     srcs = ["main.cc"],

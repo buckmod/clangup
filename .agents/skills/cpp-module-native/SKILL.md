@@ -1,6 +1,6 @@
 ---
 name: cpp-module-native
-description: Design, implement, migrate, or review C++20 and later codebases built around named modules. Use for module boundaries, interface and implementation partitions, re-exports, testing private code, header migration, BMI dependencies, and incremental builds with Buck2 rules_cppm, CMake, cmk, or other build systems.
+description: Design, implement, migrate, or review C++20 and later codebases built around named modules. Use for module boundaries, interface and implementation partitions, re-exports, testing private code, header migration, BMI dependencies, and incremental builds with Buck2 Prelude, standalone rules_cppm, CMake, cmk, or other build systems.
 ---
 
 # C++ Module Native
@@ -97,7 +97,7 @@ or state in the same process.
   import and cases with `ENABLE_TEST`. In Buck2, check the project's test
   targets and configuration. For a reusable library, keep test-only labels
   local to its development workspace. See the [CMake](references/example.md#cmake-and-ninja)
-  and [Buck2](references/example.md#buck2-and-rules_cppm) examples.
+  and [Buck2](references/example.md#buck2-modules) examples.
 - After changing the import graph, build and run an external consumer. Measure the effects
   of implementation and interface edits separately. Use plans, scans, and action logs to
   explain recompilation. A generated BMI alone does not prove that any source imports it.

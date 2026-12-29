@@ -97,7 +97,7 @@ Build a locked checkout directly with `./buck2`. The root registers
 [rules_cpp_toolchain](https://github.com/buckmod/rules_cpp_toolchain)
 for an installed compiler or uses the [SDK adapter](https://github.com/buckmod/buckmod/blob/main/docs/toolchains.md#use-direct-sources)
 to select clangup compiler, runtime and sysroot archives. Use
-[rules_cppm](https://github.com/buckmod/rules_cppm) for named modules
+[the bundled Prelude](https://github.com/buckmod/buck2/blob/buckmod/BUCKMOD.md#named-modules) for named modules
 and [cpp_devtools](https://github.com/buckmod/cpp_devtools) for compilation
 databases and Clang checks.
 
