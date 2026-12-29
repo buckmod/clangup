@@ -19,9 +19,14 @@ use the docs from the revision being edited.
 
 Create projects with Git, uv and the [Copier starter](https://github.com/buckmod/cmk-starter).
 For a C++23 executable, run `uvx copier copy --defaults gh:buckmod/cmk-starter myapp`.
-Add `-d modules=true` before the template URL for a module library. Omit
-`--defaults` to ask about toolchains, launchers and build configurations.
-Commit `.copier-answers.yml` and `cmk.lock` with the project. Use
+Add `-d modules=true` before the template URL for a module library.
+Copier uses the system compiler by default. Pass `-d toolchain=clang`
+for managed Clang and libc++. Omit `--defaults` to choose interactively.
+The starter and CLI are versioned separately. Check `.copier-answers.yml`
+for the template revision and `cmk --version` for the CLI.
+Run `cmk run myapp` and `cmk test` in the project. For a library also run
+`cmk modules check --strict-names` and `cmk test -c Release`.
+Commit `.copier-answers.yml` and the generated `cmk.lock` with the project. Use
 `uvx copier update` from a clean checkout to merge template updates.
 
 - Use `cmk init` to adopt an existing

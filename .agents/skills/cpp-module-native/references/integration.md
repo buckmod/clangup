@@ -10,14 +10,18 @@ declaration (`module M:P;`) have different meanings. The extension or first occu
 Check the workspace's [rules_cppm](https://github.com/buckmod/rules_cppm) version and
 toolchain. In a Buckmod project the root declares `rules_cppm` in `MODULE.bzl`,
 registers `rules_cpp_toolchain` and can list `cpp_devtools` in `dev_deps`.
-Build a locked checkout directly. After changing dependencies, run
-`./buck2 mod resolve` and `./buck2 mod check`. For a library that loads
+Build a locked checkout directly with the project launcher. After editing Git
+pins, run `./buck2 mod resolve` and `./buck2 mod check`. Use `buckmod sync`
+to import missing registry records. The [C++ starter](https://github.com/buckmod/buck2-cpp-starter)
+defines the BXL aliases below in `.buckconfig`. For a library that loads
 the starter's `PACKAGE`, declare `platform = ["prelude", "toolchains"]`
 in `module()`. Build an importer in a separate workspace to verify the
 public target and its cell mappings.
 
 - Use one `cxx_module` per named module, including its primary interface, partitions, and
-  implementations. Set `module` when the target and module names differ. List sources in
+  implementations. If several named modules share a library and scan plan,
+  use `modules = ["net", "net.http"]`. For one module, set `module` when
+  the target and module names differ. List sources in
   `srcs` and private headers in `headers`. Use `cxx_module_binary` for applications that
   import modules.
 - Put dependencies used by the target in `deps` and modules that consumers may import
@@ -77,11 +81,13 @@ input.
 
 Use the same configuration for Clang semantic checks and compilation.
 With CMake, `cmk check --syntax -c Debug src/` selects translation units from the
-compilation database. With Buck2 and rules_cppm v0.7.0 or newer, use
+compilation database. With Buck2 and rules_cppm, use
 `./buck2 build '//app:app[check]'` for the application. To include dependencies,
 run `./buck2 bxl syntax -- --target root//app:app --deps true`
-and inspect the returned list of failed targets.
-Both prepare imported BMIs. Build the application to verify linking.
+and inspect the returned list of failed targets. In the starter,
+`./buck2 bxl ci -- --target root//app:app --deps true` also enforces
+formatting and lint checks through its exit status.
+Both build systems prepare imported BMIs. Build the application to verify linking.
 
 - To preserve header consumers, include the original header in the global module fragment
   and selectively re-export names with `export using` after the module declaration. Check

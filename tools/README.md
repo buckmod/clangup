@@ -6,7 +6,7 @@ This directory builds and publishes standalone host tool archives distributed vi
 
 | Tool | Workflow | Purpose |
 | --- | --- | --- |
-| Patched Buck2 | [`.github/workflows/buck2-release.yml`](../.github/workflows/buck2-release.yml) | Use checked HTTP archives as cells, scope build aliases to direct dependencies and resolve modules with bundled Buckmod and name BXL scripts. |
+| Patched Buck2 | [`.github/workflows/buck2-release.yml`](../.github/workflows/buck2-release.yml) | Resolve dependencies with [bundled Buckmod](buck2/README.md), verify HTTP archive cells, restrict cell mappings and expose BXL aliases. |
 | Patched CMake (`4.5.2-clangup.1`) | [`.github/workflows/cmake-release.yml`](../.github/workflows/cmake-release.yml) | CMake 4.5.2 built with [`cmake/unused-partition-bmis.patch`](cmake/unused-partition-bmis.patch) so Unix Clang + Ninja skips generating BMIs for unimported private C++20 module implementation partitions. |
 | Ninja (`1.13.2`) | [`.github/workflows/ninja-release.yml`](../.github/workflows/ninja-release.yml) | Linux builds link libc++ statically and use the target sysroot for dynamic glibc (EL7 on x86-64, EL8 on AArch64). |
 

@@ -27,12 +27,19 @@ for a complete C++ configuration.
 
 ## Native module commands
 
+Use the [project launcher](../../docs/toolchains.md#installing-host-build-tools)
+to select the same client locally and in CI. After editing Git pins in
+the [C++ starter](https://github.com/buckmod/buck2-cpp-starter), run
+
 ```sh
-buck2 mod resolve
-buck2 mod check
-buck2 mod graph
-buck2 mod explain codec
+./buck2 mod resolve
+./buck2 mod check
+./buck2 mod graph
+./buck2 mod explain rules_cppm
 ```
+
+Commit the generated lock. A fresh checkout can build directly. In CI
+run `./buck2 mod check` before regenerating any files.
 
 The CLI parses the subcommand and runs the corresponding bundled
 `buckmod//mod.bxl` entry once at the project root. To import a local catalog, use
@@ -64,8 +71,8 @@ fmt = cpp_devtools//check.bxl:fmt
 ```
 
 ```sh
-buck2 bxl fmt -m release -- --target root//app:app
-buck2 bxl cpp_devtools//check.bxl:fmt -m release -- --target root//app:app
+./buck2 bxl fmt -m release -- --target root//app:app
+./buck2 bxl cpp_devtools//check.bxl:fmt -m release -- --target root//app:app
 ```
 
 The first form resolves the label with the root's build aliases even from
