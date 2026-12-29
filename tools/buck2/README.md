@@ -35,7 +35,7 @@ the [C++ starter](https://github.com/buckmod/buck2-cpp-starter), run
 ./buck2 mod resolve
 ./buck2 mod check
 ./buck2 mod graph
-./buck2 mod explain rules_cppm
+./buck2 mod explain cxx_rules
 ```
 
 Commit the generated lock. A fresh checkout can build directly. In CI
@@ -84,29 +84,21 @@ module commands continue to work.
 
 ## Build and verify
 
-Apply the HTTP cell and strict mapping patches first. The alias and Buckmod
-patches can then be applied independently. The alias tests run in a project
-that registers only Prelude as a bundled cell. The module tests register Buckmod and use full
-BXL labels to verify the native command output.
+The [workflow](../../.github/workflows/buck2-release.yml) pins one commit
+from the [maintenance branch](https://github.com/buckmod/buck2/tree/buckmod).
+That commit includes the client, the resolver and Prelude's native
+`cxx_module` and `cxx_module_binary` rules. Update the revision and package
+version together. The archive records its source in `share/buck2.commit`.
 
-The [workflow](../../.github/workflows/buck2-release.yml) checks out the
-upstream Buck2 revision and a reviewed full Buckmod commit. [bundle.py](bundle.py)
-stages the Starlark files selected by Buckmod's `bundle.json` in
-`out/src/buckmod`, next to `out/src/prelude`. Cargo embeds each directory
-as its own cell. The archive records the resolver revision in
-`share/buckmod.commit`.
-
-For a local Linux x86-64 build, start with a fresh `out/` and a checkout
-of the resolver matching the manifest API. Run from the clangup root.
+For a local Linux x86-64 build, use a fresh `out/` directory. Run from the
+clangup root. Set `REV` to the full fork commit pinned by the workflow.
 
 ```sh
-git clone --depth 1 --branch 2026-12-15 https://github.com/meta/buck2 out/src
-BUCKMOD_SOURCE="$PWD/../buckmod" TRIPLE=x86_64-unknown-linux-gnu \
-  PACKAGE_VERSION=2026-12-15-clangup.local bash tools/buck2/build.sh
-python3 tools/buck2/verify.py "$PWD/out/stage/bin/buck2"
-python3 tools/buck2/verify_commands.py "$PWD/out/stage/bin/buck2"
+git clone --branch buckmod https://github.com/buckmod/buck2 out/src
+git -C out/src checkout --detach "$REV"
+TRIPLE=x86_64-unknown-linux-gnu PACKAGE_VERSION=2026-12-15-clangup.local bash tools/buck2/build.sh
 ```
 
-For repeated Cargo builds, refresh `out/src/buckmod` from a clean staging
-directory to drop removed files. Use a distinct client version for a
-changed bundle so existing daemons restart.
+The build runs the fork's HTTP, cell mapping and command checks on each host.
+Run the [Prelude module tests](https://github.com/buckmod/buck2/blob/buckmod/BUCKMOD.md)
+with a configured C++ compiler before selecting a new revision.

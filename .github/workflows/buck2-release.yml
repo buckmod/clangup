@@ -3,10 +3,6 @@ name: buck2 release
 on:
   workflow_dispatch:
     inputs:
-      buckmod_commit:
-        description: Reviewed full commit SHA of buckmod/buckmod to bundle
-        required: true
-        type: string
       publish:
         description: Upload and publish to R2
         default: true
@@ -17,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PACKAGE_VERSION: 2026-12-15-clangup.3
+  PACKAGE_VERSION: 2026-12-15-clangup.4
 
 jobs:
   build:
@@ -44,20 +40,9 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
-          repository: meta/buck2
-          ref: 5dfdf1e344924cf034eeb3ef0352ad3ae6659022 # 2026-12-15
+          repository: buckmod/buck2
+          ref: 1b251b5b09e6baccc5992f2687663be33481e634
           path: out/src
-          persist-credentials: false
-      - name: Require an immutable resolver revision
-        env:
-          BUCKMOD_COMMIT: ${{ inputs.buckmod_commit }}
-        shell: bash
-        run: '[[ "$BUCKMOD_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          repository: buckmod/buckmod
-          ref: ${{ inputs.buckmod_commit }}
-          path: out/buckmod
           persist-credentials: false
       - if: runner.os == 'macOS'
         run: command -v zstd || brew install zstd
