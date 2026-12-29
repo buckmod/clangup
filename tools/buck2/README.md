@@ -1,123 +1,106 @@
-# Workspace commands
+# Buck2 with bundled Buckmod
 
-The workspace root chooses which BXL functions appear as Buck2 commands.
-An application can expose tools from its dependencies and keep the same
-short names when it changes providers. A library's own command registrations
-apply when a developer works on that library as the root.
-
-## Delegate a command group
-
-The root assigns a local name to a provider's command catalog. A workspace
-can pin `buckmod` during bootstrap, select `cpp_devtools` through the lock
-and expose a separate toolchain command under the same group.
+The client and resolver ship in one executable. Buckmod has its own
+bundled cell alongside Prelude. A project selects the resolver by choosing
+a Buck2 build and registers it in the root `.buckconfig` before resolving
+any packages.
 
 ```ini
-[command_groups]
-mod = buckmod//catalog.bxl:commands
-cpp = cpp_devtools//commands.bxl:commands
+[cells]
+root = .
+buckmod = .buckmod/buckmod
+prelude = prelude
 
-[commands]
-cpp.explain = cxx_rules//explain.bxl:explain
+[external_cells]
+buckmod = bundled
+prelude = bundled
 
-[command_outputs]
-mod.resolve = .buckconfig.d/modules.lock
+[cell_mappings]
+buckmod = root
 ```
 
-The client reads root registrations before fetching cells. It also accepts
-root `.buckconfig.d/` fragments other than `*.lock` and local overrides in
-`.buckconfig.local`. Built-in commands and their aliases take precedence.
-The client resolves labels through the root's build aliases, even when
-invoked in a dependency directory. An absent alias disables that provider.
-With strict mappings, a transitive cell's canonical CLI name alone cannot
-register commands. Removing `cpp_devtools` and resolving again leaves
-`cpp explain` available from the toolchain.
+Keep the project's other cells and Prelude mappings. The resolver reads
+`root//:MODULE.bzl` and generates root and package mappings in
+`.buckconfig.d/modules.lock`. Commit the lock with the manifest. See the
+[Buckmod workspace guide](https://github.com/buckmod/buckmod/blob/main/docs/workspaces.md)
+for a complete C++ configuration.
+
+## Native module commands
 
 ```sh
-./buck2 mod --help
-./buck2 mod resolve
-./buck2 mod check
-./buck2 cpp compdb --help
-./buck2 cpp compdb -m release --target root//app:app --source-only true
+buck2 mod requests
+buck2 mod resolve
+buck2 mod check
+buck2 mod graph
+buck2 mod explain codec
 ```
 
-Top-level help and shell completion work before fetching cells. Group help
-and delegated commands use a BXL request to read the selected catalog.
-For pinned Git and archive providers the client caches names under
-`.buck2-commands/` for completion. The cache key includes the entry label
-and source pin. Dispatch always reads the catalog through Buck2.
+The CLI parses the subcommand and runs the corresponding bundled
+`buckmod//mod.bxl` entry once at the project root. `requests` and
+`resolve` accept `--records FILE` for project-relative release metadata.
+The registry client can issue several requests while importing records.
+Ordinary builds read the committed configuration directly.
 
-## Publish a catalog
+Local files are tracked through DICE. The bundled resolver can also read
+the fixed producer lock path from Git commits and verified archives
+through the external cell implementation. Fetching a source may download
+its full tree. The producer lock supplies transitive public metadata, so
+the current invocation can compute the graph before the new cells exist
+in the active configuration.
 
-Expose a BXL function with no arguments. Keep it independent of the root
-manifest so users can ask for help before the project loads successfully.
+Only `mod resolve` installs the lock. The client serializes writers for the
+workspace, limits the result to 64 MiB, checks the previous contents and
+atomically replaces a changed file after successful evaluation. A direct
+`buck2 bxl buckmod//mod.bxl:resolve` prints the candidate. The next command
+loads the updated configuration.
 
-```python
-def _commands(ctx):
-    ctx.output.print_json({
-        "version": 1,
-        "commands": [
-            {"name": "graph", "entry": "//commands.bxl:graph",
-             "help": "Show the dependency graph", "workflow": True},
-        ],
-    })
+## BXL aliases
 
-commands = bxl_main(impl = _commands, cli_args = {})
+Use the root's `[bxl_aliases]` section to expose a script from a visible
+cell. Each name selects one full function label.
+
+```ini
+[bxl_aliases]
+fmt = cpp_devtools//check.bxl:fmt
 ```
 
-Each entry supplies a single subcommand name, a one-line description and a
-label relative to the provider cell. Use distinct names for catalog entries
-and explicit commands. The client rejects conflicting catalog entries.
-The optional `workflow` flag enables the two-phase protocol below. The root
-grants lock writes separately for each fully qualified command.
-
-A plain label runs one ordinary BXL request. Its function defines the typed
-arguments and leaf help, so asking for leaf help can fetch its cell. Buck2
-handles global and BXL options such as `-c` and `-m`. Use `--` to pass a
-conflicting option name to the function. The client passes argument values
-directly and never evaluates a shell command.
-
-## Read metadata from a cell
-
-A BXL function can call `ctx.fs.read_text("alias//path/to/file")` to read
-UTF-8 text. The label uses the function's cell mappings. The path must
-stay in that cell and contain no symbolic links. DICE tracks the input,
-and the normal external cell backend fetches a pinned tree when needed.
-Reading metadata does not require a BUCK file or an execution platform.
-
-## Run a workflow
-
-Use `workflow = True` in a command catalog or prefix a direct BXL label
-with `command ` to enable protocol v1. Register trusted providers only.
-The root grants each lock output separately in `[command_outputs]`.
-
-The function accepts `request = cli_args.json()`. Buck2 sends
-`{"version":1,"argv":[...]}` and captures the result. The function can
-return its final response immediately. When it needs more inputs, it
-prints `BUCK2_PREPARE_V1` on the first line and one JSON object below it.
-
-```json
-{
-  "digest": "project-input-fingerprint",
-  "imports": ["root"],
-  "cells": {
-    "_cmd_lib": {"path": "libs/lib"},
-    "_cmd_existing": {"alias": "another_cell"}
-  }
-}
+```sh
+buck2 bxl fmt -m release -- --target root//app:app
+buck2 bxl cpp_devtools//check.bxl:fmt -m release -- --target root//app:app
 ```
 
-Use names beginning with `_cmd_` for temporary bindings. Each value
-identifies an existing cell, a workspace-relative path, a Git source
-(`git`, `commit`) or an HTTP archive (`url`, `sha256`, optional
-`strip_prefix`). The client creates a request-local configuration with
-these bindings and the named imports visible to the provider. It invokes
-the same function once more with the original arguments and the supplied
-`digest`. Check that the project inputs still match before using the
-prepared cells. Each response is limited to 64 MiB.
+The first form resolves the label with the root's build aliases even from
+a subdirectory. Both forms keep the caller's working directory for script
+arguments. Buck2 options precede `--`. The BXL function handles the rest.
+An alias cannot supply arguments, chain to another alias or install a lock.
+Removing a provider makes its aliases unavailable. Other aliases and native
+module commands continue to work.
 
-Return ordinary text for stdout. For a registered lock output, print
-`BUCK2_LOCK_V1` on its own line followed by the complete file. The client
-checks the grant, rejects symlinks and concurrent writers, and replaces
-the file atomically if its contents changed. The temporary configuration
-expires when the command finishes. Only completion hints persist in
-`.buck2-commands/`. Normal BXL actions use the workspace execution policy.
+## Build and verify
+
+Apply the HTTP cell and strict mapping patches first. The alias and Buckmod
+patches can then be applied independently. The alias tests run in a project
+that registers only Prelude as a bundled cell. The module tests register Buckmod and use full
+BXL labels to verify the native command output.
+
+The [workflow](../../.github/workflows/buck2-release.yml) checks out the
+upstream Buck2 revision and a reviewed full Buckmod commit. [bundle.py](bundle.py)
+stages the Starlark files selected by Buckmod's `bundle.json` in
+`out/src/buckmod`, next to `out/src/prelude`. Cargo embeds each directory
+as its own cell. The archive records the resolver revision in
+`share/buckmod.commit`.
+
+For a local Linux x86-64 build, start with a fresh `out/` and a checkout
+of the resolver matching the manifest API. Run from the clangup root.
+
+```sh
+git clone --depth 1 --branch 2026-12-15 https://github.com/meta/buck2 out/src
+BUCKMOD_SOURCE="$PWD/../buckmod" TRIPLE=x86_64-unknown-linux-gnu \
+  PACKAGE_VERSION=2026-12-15-clangup.local bash tools/buck2/build.sh
+python3 tools/buck2/verify.py "$PWD/out/stage/bin/buck2"
+python3 tools/buck2/verify_commands.py "$PWD/out/stage/bin/buck2"
+```
+
+For repeated Cargo builds, refresh `out/src/buckmod` from a clean staging
+directory to drop removed files. Use a distinct client version for a
+changed bundle so existing daemons restart.

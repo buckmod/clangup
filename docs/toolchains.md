@@ -253,7 +253,7 @@ Each selector must name an exact published package. For `cmk`, pass a numeric re
 
 | Tool | Example selector | Distribution |
 | --- | --- | --- |
-| `buck2` | `buck2@2026-12-15-clangup.1` | [Patched Buck2](../tools/README.md#patched-buck2) with HTTP archive cells, per-cell dependency mappings and [workspace commands](../tools/buck2/README.md) |
+| `buck2` | `buck2@2026-12-15-clangup.1` | [Patched Buck2](../tools/README.md#patched-buck2) with HTTP archive cells, per-cell dependency mappings, [bundled Buckmod and BXL aliases](../tools/buck2/README.md) |
 | `cmake` | `cmake@4.5.1` | Upstream Kitware release (includes `ctest`) |
 | `cmake` | `cmake@4.5.2-clangup.1` | [Patched CMake](cmake/cxx-modules.md#pair-interfaces-with-implementation-partitions) and `ctest` from clangup R2 (skips unused partition BMIs) |
 | `ninja` | `ninja@1.13.2` | Ninja from clangup R2 with statically linked libc++ on Linux |
@@ -263,7 +263,7 @@ Before publishing a tool under `$CLANGUP_HOME/tools/<name>/<version>/<os>-<arch>
 
 Projects declaring `cmake.version` or `cmake.ninja` in `cmk.yaml` share this exact installer and store, verifying the cached receipt against the digest pinned in `cmk.lock`.
 
-For a Buck2 project, you can pin the same release in the repository. Install DotSlash on each developer machine and CI runner. From the project root, download the launcher, inspect its three archive URLs and digests, then commit the executable file.
+For a Buck2 project, pin the required release in the repository. The executable includes Prelude and Buckmod. Install DotSlash on each developer machine and CI runner. From the project root, download the launcher, inspect its three archive URLs and digests, then commit the executable file.
 
 ```sh
 curl -fsS https://dl.clangup.dev/tools/buck2/2026-12-15-clangup.1/buck2 -o buck2

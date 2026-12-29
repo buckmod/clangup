@@ -32,8 +32,8 @@ Use the starter's `cpp` commands with explicit root labels.
 
 ```sh
 ./buck2 build '//wire:wire[plan]' --show-output
-./buck2 cpp compdb -m release --target root//app:app
-./buck2 cpp impact --target root//app:app
+./buck2 bxl compdb -m release -- --target root//app:app
+./buck2 bxl impact -- --target root//app:app
 ```
 
 Read the JSON `path` returned by each BXL command. Use the complete
@@ -79,7 +79,7 @@ Use the same configuration for Clang semantic checks and compilation.
 With CMake, `cmk check --syntax -c Debug src/` selects translation units from the
 compilation database. With Buck2 and rules_cppm v0.7.0 or newer, use
 `./buck2 build '//app:app[check]'` for the application. To include dependencies,
-run `./buck2 cpp syntax --target root//app:app --deps true`
+run `./buck2 bxl syntax -- --target root//app:app --deps true`
 and inspect the returned list of failed targets.
 Both prepare imported BMIs. Build the application to verify linking.
 
