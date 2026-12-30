@@ -90,10 +90,12 @@ Browse the full [Documentation Index](docs/README.md), or jump directly to a top
 
 ### Buck2 projects
 
-The [C++ starter](https://github.com/buckmod/buck2-cpp-starter) pins
-the build rules by commit. Its DotSlash launcher downloads Buck2, Prelude
-and the bundled resolver from [the fork’s GitHub Releases](https://github.com/buckmod/buck2/releases).
-Build a locked checkout directly with `./buck2`. The root registers
+The [C++ starter](https://github.com/buckmod/buck2-cpp-starter) selects
+exact Registry releases by default and also supports Git pins. Its DotSlash
+launchers pin [Buck2](https://github.com/buckmod/buck2/releases) and the
+[Buckmod CLI](https://github.com/buckmod/buckmod/releases) independently.
+Use `./buck2` to build a locked checkout and `./buckmod` to edit direct
+dependencies. The root registers
 [rules_cpp_toolchain](https://github.com/buckmod/rules_cpp_toolchain)
 for an installed compiler or uses the [SDK adapter](https://github.com/buckmod/buckmod/blob/main/docs/toolchains.md#use-direct-sources)
 to select clangup compiler, runtime and sysroot archives. Use

@@ -21,7 +21,7 @@ selects toolchain rules and developer tools in `dev_deps`. Its `PACKAGE`
 loads only local data and Prelude. The toolchains cell registers the
 compiler and module tools. A consumer provides its own toolchains.
 Build a locked checkout directly. After editing Git pins, run
-`./buck2 mod resolve` and `./buck2 mod check`. Run `buckmod sync` for missing
+`./buck2 mod resolve` and `./buck2 mod check`. Run `./buckmod sync` for missing
 registry records. Check the BXL aliases in the root `.buckconfig`.
 
 - Use one `cxx_module` per named module, including its primary interface, partitions, and
