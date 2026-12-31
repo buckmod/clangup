@@ -59,11 +59,26 @@ below are conventions.
 
 ## Control visibility and dependencies
 
-Other units in the same module may use unexported declarations. For helpers local to one
-translation unit, prefer an anonymous namespace or an appropriate `static` declaration.
-Check exported templates, default arguments, constraints, inline definitions, and constant
-expressions for dependencies on translation-unit-local entities. Instantiate the APIs in
-an external consumer.
+Choose namespaces for naming and lookup. When public and internal declarations belong
+together, open the library namespace and mark each public declaration with `export`.
+Other units of the same module can import the declaring partition and use its unexported
+names. Use a nested namespace such as `detail` when it groups related names or
+prevents a collision. Directory names and partition names are independent of
+C++ namespaces.
+
+Distinguish [reachability](https://eel.is/c++draft/module.reach) from name lookup.
+An importer can use `auto` to hold a factory result even when it cannot name the
+concrete type. Its namespace affects [argument-dependent lookup](https://eel.is/c++draft/basic.lookup.argdep).
+A class in an ordinary nested namespace such as `wire::detail` does not by itself
+associate its parent `wire` with the call.
+Before moving a type, check overload resolution and ABI. Test unqualified calls in an
+importer with no using-directives. Qualify internal calls on user types unless they
+intentionally support customization through lookup.
+
+Keep helpers used by one implementation unit in an anonymous namespace or use
+`static` where appropriate. Check exported templates, default arguments, constraints,
+inline definitions and constant expressions for dependencies on translation-unit-local
+entities. Instantiate the APIs in an external consumer.
 
 Decide separately whether the implementation needs `import dep;`, whether `import M;`
 should expose names from `dep`, and whether consumers may write `import dep;` directly.
@@ -74,8 +89,13 @@ without granting that access. Check shared-library symbol visibility separately.
 Keep textual headers for macros, platform interfaces, and SDKs that require them. In a
 module unit, usually start with `module;`, define macros and include headers in their
 original order in the global module fragment, then write the module declaration and
-imports. Named modules do not export macros. Before using `import std;`, check support in
-the selected standard library, language mode, and build configuration.
+imports. Named modules do not export macros.
+
+Use `import std;` in each unit that needs standard library names. Keep the import
+private unless re-exporting the library is part of the API. C++23 standardizes this
+module. For a C++20 project, first build a small importer with each supported
+compiler, standard library and build system to check support in that language mode.
+Test mixed consumers that include SDK headers as well.
 
 When migrating a library, identify the single source of each type and function definition.
 If header consumers require ABI stability, preserve declaration ownership and selectively

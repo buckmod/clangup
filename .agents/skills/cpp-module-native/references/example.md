@@ -19,8 +19,8 @@ export import :check;
 
 ```cpp
 export module wire:size;
-export namespace wire {
-unsigned payload_size(unsigned bytes);
+namespace wire {
+export unsigned payload_size(unsigned bytes);
 }
 ```
 
@@ -28,19 +28,21 @@ unsigned payload_size(unsigned bytes);
 
 ```cpp
 export module wire:check;
-export namespace wire {
-bool has_header(unsigned bytes);
+namespace wire {
+export bool has_header(unsigned bytes);
 }
 ```
 
 ## Implementations
 
 `wire/detail/layout.cppm` replaces a private implementation header. Both implementations
-import it, so the build must produce its BMI.
+import it, so the build must produce its BMI. The path and partition name describe
+where the helper is used. Its declaration lives in `wire` alongside the public functions
+and stays internal to the module.
 
 ```cpp
 module wire:detail.layout;
-namespace wire::detail {
+namespace wire {
 constexpr unsigned header_bytes() { return 4; }
 }
 ```
@@ -54,7 +56,7 @@ import :detail.layout;
 
 namespace {
 constexpr unsigned subtract_header(unsigned bytes) {
-    constexpr auto header = wire::detail::header_bytes();
+    constexpr auto header = wire::header_bytes();
     return bytes < header ? 0 : bytes - header;
 }
 }
@@ -72,7 +74,7 @@ import :check;
 import :detail.layout;
 
 bool wire::has_header(unsigned bytes) {
-    return bytes >= detail::header_bytes();
+    return bytes >= wire::header_bytes();
 }
 ```
 
@@ -230,5 +232,5 @@ the actions to distinguish scanning, compilation, and relinking.
   never trigger a rebuild.
 - Change the header size in `:detail.layout`. Both implementations should see the new
   value. The external test should fail if it still expects the old protocol.
-- Try calling `wire::detail::header_bytes()` in a separate consumer. Compilation should
+- Try calling `wire::header_bytes()` in a separate consumer. Compilation should
   fail. If consumers need this operation, design a public API for it.

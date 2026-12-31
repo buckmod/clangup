@@ -5,6 +5,14 @@ fragment (`module;`), a private module fragment (`module :private;`), and a part
 declaration (`module M:P;`) have different meanings. The extension or first occurrence of
 `module` can mislead you.
 
+## Standard library imports
+
+For `import std;`, check that the selected toolchain supplies module sources and a
+matching manifest such as `libc++.modules.json` or `libstdc++.modules.json`. CMake 4.5+
+with Ninja and the Buckmod fork's Prelude module rules can discover these inputs
+automatically. Inspect the scan and compile commands for the selected standard library
+and language mode. Build a separate BMI for each incompatible configuration.
+
 ## Buck2 modules
 
 Check how the workspace obtains its rules. In a Buckmod workspace the
